@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CustomizerPanel } from './components/CustomizerPanel';
+import { EnemyStudioView } from './components/EnemyStudioView';
 import { ExportView } from './components/ExportView';
 import { InventoryView } from './components/InventoryView';
 import { PlayableArena } from './components/PlayableArena';
@@ -20,6 +21,7 @@ import {
   StudioTab,
   SurfaceBg,
 } from './types/character';
+import { EnemyDefinition } from './types/enemy';
 
 const STORAGE_KEY = 'topdown_character_studio_v7';
 const INVENTORIES_STORAGE_KEY = 'topdown_character_inventories_v2';
@@ -55,6 +57,7 @@ const RANDOM_PALETTES = [
 const MOBILE_TABS: { id: StudioTab; label: string }[] = [
   { id: 'turntable', label: '۸ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
+  { id: 'enemies', label: 'دشمنان' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت' },
   { id: 'export', label: 'خروجی' },
@@ -107,6 +110,12 @@ export default function App() {
   const [activeDir, setActiveDir] = useState<number>(1); // SE looks awesome as initial hero angle!
   const [surfaceBg, setSurfaceBg] = useState<SurfaceBg>('checker');
   const [exporting, setExporting] = useState(false);
+  const [arenaSpawnEnemy, setArenaSpawnEnemy] = useState<EnemyDefinition | null>(null);
+
+  const handleFightEnemyInArena = (enemy: EnemyDefinition) => {
+    setArenaSpawnEnemy(enemy);
+    setActiveTab('arena');
+  };
 
   const activeOwnerId =
     config.id !== 'custom'
@@ -243,15 +252,17 @@ export default function App() {
 
       {/* Main Studio Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0">
-        <CustomizerPanel
-          config={config}
-          cellSize={cellSize}
-          onChange={handleUpdateConfig}
-          onCellSizeChange={setCellSize}
-          onSelectPreset={handleSelectPreset}
-          onRandomize={handleRandomize}
-          onReset={handleReset}
-        />
+        {activeTab !== 'enemies' && (
+          <CustomizerPanel
+            config={config}
+            cellSize={cellSize}
+            onChange={handleUpdateConfig}
+            onCellSizeChange={setCellSize}
+            onSelectPreset={handleSelectPreset}
+            onRandomize={handleRandomize}
+            onReset={handleReset}
+          />
+        )}
 
         {activeTab === 'turntable' && (
           <TurntableView
@@ -278,7 +289,17 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'arena' && <PlayableArena config={config} />}
+        {activeTab === 'enemies' && (
+          <EnemyStudioView onSelectForArena={handleFightEnemyInArena} />
+        )}
+
+        {activeTab === 'arena' && (
+          <PlayableArena
+            config={config}
+            spawnEnemyDef={arenaSpawnEnemy}
+            onClearSpawnDef={() => setArenaSpawnEnemy(null)}
+          />
+        )}
 
         {activeTab === 'sheets' && (
           <SpriteSheetView config={config} cellSize={cellSize} />

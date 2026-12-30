@@ -11,6 +11,7 @@ interface TopBarProps {
 const NAV_TABS: { id: StudioTab; label: string }[] = [
   { id: 'turntable', label: 'پیش‌نمایش ۸ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
+  { id: 'enemies', label: 'دشمنان (۵۰ مدل)' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت انیمیشن' },
   { id: 'export', label: 'خروجی بازی' },

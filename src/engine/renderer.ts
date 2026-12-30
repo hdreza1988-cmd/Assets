@@ -849,6 +849,16 @@ function drawBoot(
   ctx.fill();
   ctx.stroke();
 
+  // Delicate sole tread grip notches
+  ctx.strokeStyle = shadeColor(color, -0.48);
+  ctx.lineWidth = ow * 0.42;
+  [-3.8, -1.2, 1.4, 4.0].forEach((tx) => {
+    ctx.beginPath();
+    ctx.moveTo(tx, 3.8);
+    ctx.lineTo(tx + 0.8, 4.5);
+    ctx.stroke();
+  });
+
   // Main upper boot
   ctx.fillStyle = makeLitGrad(ctx, 1, 0, 9.2, color, lx, ly, 0.34, -0.28);
   ctx.strokeStyle = outline;
@@ -862,6 +872,25 @@ function drawBoot(
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  // Delicate criss-cross boot laces & tiny metal eyelets
+  ctx.strokeStyle = shadeColor(color, -0.4);
+  ctx.lineWidth = ow * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(0.2, -2.0);
+  ctx.lineTo(3.8, 1.8);
+  ctx.moveTo(0.2, 1.8);
+  ctx.lineTo(3.8, -2.0);
+  ctx.moveTo(-2.2, -1.8);
+  ctx.lineTo(1.6, 1.9);
+  ctx.stroke();
+
+  ctx.fillStyle = trimColor;
+  [[-2.2, -1.8], [-2.2, 1.8], [0.2, -2.0], [0.2, 1.8], [3.8, -2.0], [3.8, 1.8]].forEach(([ex, ey]) => {
+    ctx.beginPath();
+    ctx.arc(ex, ey, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  });
 
   // Variant 1 or 5: Winged heel fins (larger astral wings on Mythic)
   if (variant === 1 || variant === 5) {
@@ -962,6 +991,21 @@ function drawPants(
     ctx.beginPath();
     ctx.moveTo(hipX, hipY);
     ctx.lineTo(kneeX, kneeY);
+    ctx.stroke();
+
+    // Delicate tailoring contour seam along outer pant leg
+    ctx.strokeStyle = shadeColor(pantsColor, -0.32);
+    ctx.lineWidth = ow * 0.44;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY + spreadSign * 1.8);
+    ctx.lineTo(kneeX, kneeY + spreadSign * 1.8);
+    ctx.stroke();
+
+    // Delicate knee articulation stitch
+    ctx.strokeStyle = shadeColor(pantsColor, 0.28);
+    ctx.lineWidth = ow * 0.42;
+    ctx.beginPath();
+    ctx.arc(kneeX, kneeY, 2.8, -0.8, 0.8);
     ctx.stroke();
 
     // Variant stripes / armor plates / glowing piping / mythic astral greaves
@@ -1144,6 +1188,16 @@ function drawHand(
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+
+  // Delicate finger separation creases
+  ctx.strokeStyle = shadeColor(color, -0.34);
+  ctx.lineWidth = ow * 0.42;
+  ctx.beginPath();
+  ctx.moveTo(x + r * 0.2, y - r * 0.45);
+  ctx.lineTo(x + r * 0.88, y - r * 0.15);
+  ctx.moveTo(x + r * 0.2, y + r * 0.45);
+  ctx.lineTo(x + r * 0.88, y + r * 0.15);
   ctx.stroke();
 
   // Variant 2 or 5: Tiny claw/gauntlet spikes
@@ -3031,6 +3085,59 @@ function drawCartoonFacePeek(
   ctx.arc(frontX - 0.6, 8.0, 0.65, 0, Math.PI * 2);
   ctx.fill();
 
+  // Delicate cartoon button nose with micro-gloss catchlight
+  ctx.fillStyle = 'rgba(240, 115, 95, 0.45)';
+  ctx.beginPath();
+  ctx.arc(frontX + 1.9, 0, 0.85, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.beginPath();
+  ctx.arc(frontX + 2.15, -0.25, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Delicate expressive mouth
+  if (expression !== 'dead') {
+    ctx.strokeStyle = shadeColor(outline, 0.22);
+    ctx.lineWidth = ow * 0.72;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (expression === 'blink') {
+      ctx.arc(frontX + 1.2, 0, 1.8, -0.65, 0.65);
+    } else if (expression === 'wince') {
+      ctx.moveTo(frontX + 0.8, -1.6);
+      ctx.quadraticCurveTo(frontX + 1.8, -0.5, frontX + 1.1, 0.3);
+      ctx.quadraticCurveTo(frontX + 0.4, 1.1, frontX + 1.6, 1.6);
+    } else if (expression === 'focused') {
+      ctx.moveTo(frontX + 1.1, -1.2);
+      ctx.lineTo(frontX + 1.8, 1.2);
+    } else {
+      ctx.arc(frontX + 1.4, 0, 1.6, -0.55, 0.55);
+    }
+    ctx.stroke();
+  }
+
+  // Delicate expressive eyebrows
+  [-4.8, 4.8].forEach((ey) => {
+    const bx = frontX - 0.8;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = ow * 0.72;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (expression === 'focused') {
+      ctx.moveTo(bx - 1.2, ey - (ey < 0 ? -1.8 : 1.8));
+      ctx.lineTo(bx + 1.8, ey + (ey < 0 ? -0.7 : 0.7));
+    } else if (expression === 'wince') {
+      ctx.moveTo(bx - 0.8, ey + (ey < 0 ? -1.2 : 1.2));
+      ctx.lineTo(bx + 1.6, ey - (ey < 0 ? -1.0 : 1.0));
+    } else if (expression === 'dead') {
+      ctx.moveTo(bx - 1.0, ey - (ey < 0 ? -1.0 : 1.0));
+      ctx.lineTo(bx + 1.2, ey + (ey < 0 ? -1.4 : 1.4));
+    } else {
+      ctx.arc(bx, ey, 3.8, ey < 0 ? -1.2 : 0.3, ey < 0 ? -0.3 : 1.2);
+    }
+    ctx.stroke();
+  });
+
   [-4.8, 4.8].forEach((ey) => {
     const ex = frontX + 0.45;
     if (expression === 'blink' || eyeOpen < 0.2) {
@@ -3119,6 +3226,13 @@ function drawCartoonFacePeek(
     ctx.arc(ex + 0.28, ey - 1.05, 1.05 + muzzleFlash * 0.32, 0, Math.PI * 2);
     ctx.arc(ex + 1.45, ey + 0.85, 0.54, 0, Math.PI * 2);
     ctx.fill();
+
+    // Lower lash delicate touch
+    ctx.strokeStyle = shadeColor(outline, 0.35);
+    ctx.lineWidth = ow * 0.48;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 3.25, 0.35, 0.95);
+    ctx.stroke();
 
     // Sweeping upper lash line with subtle curled outer wing
     ctx.strokeStyle = outline;
@@ -3382,6 +3496,16 @@ function drawHead(
     ctx.arc(1.8, 0, 11.2, -1.2, 1.2);
     ctx.stroke();
 
+    // Delicate pearl inlay dots on diadem wings
+    ctx.fillStyle = '#FFFFFF';
+    [-0.9, -0.45, 0.45, 0.9].forEach((a) => {
+      const px = 1.8 + Math.cos(a) * 11.2;
+      const py = Math.sin(a) * 11.2;
+      ctx.beginPath();
+      ctx.arc(px, py, 0.75, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
     if (pose.expression !== 'dead') {
       drawGlowBloom(ctx, 13.8, 0, 10, energyColor, 0.46);
     }
@@ -3455,6 +3579,19 @@ function drawHead(
 
     drawCartoonFacePeek(ctx, pose.expression, visorColor, outlineColor, ow, 11.4, pose.muzzleFlash, pose.eyeOpen);
 
+    // Delicate cat whiskers peeking from sides of cheeks
+    ctx.strokeStyle = shadeColor(outlineColor, 0.28);
+    ctx.lineWidth = ow * 0.44;
+    ctx.lineCap = 'round';
+    [-1, 1].forEach((side) => {
+      ctx.beginPath();
+      ctx.moveTo(8.5, side * 6.8);
+      ctx.lineTo(13.2, side * 9.2);
+      ctx.moveTo(8.0, side * 8.2);
+      ctx.lineTo(12.5, side * 11.2);
+      ctx.stroke();
+    });
+
     // Sleek Cat-Hood Mask & Forehead Bell/Gem
     ctx.fillStyle = hitWhite > 0.5 ? '#FFFFFF' : makeLitGrad(ctx, -0.5, 0, 15, headColor, lx, ly, 0.32, -0.24);
     ctx.beginPath();
@@ -3483,6 +3620,18 @@ function drawHead(
     ctx.arc(6.0, 0, 3.0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Delicate bell slit and clapper hole
+    ctx.strokeStyle = shadeColor(trimColor, -0.45);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(5.0, -1.1);
+    ctx.lineTo(7.0, -1.1);
+    ctx.stroke();
+    ctx.fillStyle = shadeColor(trimColor, -0.5);
+    ctx.beginPath();
+    ctx.arc(6.0, 0.4, 0.65, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.strokeStyle = 'rgba(255,255,255,0.68)';
     ctx.lineWidth = ow * 0.85;
@@ -3594,6 +3743,21 @@ function drawHead(
       ctx.stroke();
     });
 
+    // Delicate gemstone cabochons (ruby, sapphire, emerald) studded on crown band
+    const crownGems = ['#FF4D6D', '#48CAE4', '#52B788', '#FFB703', '#C77DFF'];
+    [-0.78, -0.38, 0, 0.38, 0.78].forEach((a, idx) => {
+      const px = 1.2 + Math.cos(a) * 11.4;
+      const py = Math.sin(a) * 11.4;
+      ctx.fillStyle = crownGems[idx % crownGems.length];
+      ctx.beginPath();
+      ctx.arc(px, py, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(px + 0.3, py - 0.3, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
     if (pose.expression !== 'dead') {
       drawGlowBloom(ctx, 14.5, 0, 9, energyColor, 0.42);
     }
@@ -3635,6 +3799,16 @@ function drawHead(
       ctx.quadraticCurveTo(-4.2, side * 1.2, -2.5, -side * 0.8);
       ctx.closePath();
       ctx.fill();
+
+      // Fluffy white inner-ear tuft detail lines
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = ow * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(-1.2, side * 2.2);
+      ctx.lineTo(-4.8, side * 4.5);
+      ctx.moveTo(-2.5, side * 1.5);
+      ctx.lineTo(-6.0, side * 3.5);
+      ctx.stroke();
       ctx.restore();
     });
 
@@ -3647,6 +3821,16 @@ function drawHead(
     ctx.stroke();
 
     drawCartoonFacePeek(ctx, pose.expression, visorColor, outlineColor, ow, 11.4, pose.muzzleFlash, pose.eyeOpen);
+
+    // Delicate vermilion kitsune forehead magatama mark
+    ctx.fillStyle = '#E85D2A';
+    ctx.beginPath();
+    ctx.arc(13.2, 0, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFE066';
+    ctx.beginPath();
+    ctx.arc(13.5, 0, 0.55, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = hitWhite > 0.5 ? '#FFFFFF' : makeLitGrad(ctx, -1, 0, 15, headColor, lx, ly, 0.32, -0.24);
     ctx.beginPath();
@@ -3750,6 +3934,22 @@ function drawHead(
       }
     });
 
+    // Delicate futuristic holographic HUD reticle & waveform inside visor glass
+    if (pose.expression !== 'dead') {
+      ctx.strokeStyle = `${energyColor}77`;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(6.5, -4.5);
+      ctx.lineTo(8.5, -4.5);
+      ctx.lineTo(9.5, -2.8);
+      ctx.lineTo(11.5, -2.8);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(12.2, -2.8, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.strokeStyle = 'rgba(255,255,255,0.88)';
     ctx.lineWidth = 2.0;
     ctx.lineCap = 'round';
@@ -3829,6 +4029,14 @@ function drawHead(
     ctx.lineTo(-2, 0);
     ctx.stroke();
 
+    // Delicate ventilation eyelet studs on side panels
+    ctx.fillStyle = shadeColor(trimColor, -0.3);
+    [[-8, -8], [-8, 8]].forEach(([vx, vy]) => {
+      ctx.beginPath();
+      ctx.arc(vx, vy, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
     ctx.strokeStyle = 'rgba(255,255,255,0.52)';
     ctx.lineWidth = ow * 0.72;
     ctx.beginPath();
@@ -3840,6 +4048,14 @@ function drawHead(
     ctx.lineWidth = ow * 0.55;
     ctx.beginPath();
     ctx.arc(7.4, 0, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Delicate embroidered star crest on cap front
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 0.6;
+    drawStar(ctx, 7.4, 0, 4, 1.8, 0.75, 0);
     ctx.fill();
     ctx.stroke();
 
@@ -3878,6 +4094,16 @@ function drawHead(
     ctx.beginPath();
     ctx.ellipse(0.5, 0, 16.8, 16.8, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Delicate embroidered constellation runes along hat brim
+    [0.6, 1.3, 2.0, 2.7, -0.6, -1.3, -2.0, -2.7].forEach((ang, idx) => {
+      const rx = 0.5 + Math.cos(ang) * 16.8;
+      const ry = Math.sin(ang) * 16.8;
+      ctx.fillStyle = idx % 2 === 0 ? '#FFE899' : trimColor;
+      ctx.beginPath();
+      ctx.arc(rx, ry, idx % 2 === 0 ? 0.9 : 0.65, 0, Math.PI * 2);
+      ctx.fill();
+    });
 
     ctx.fillStyle = shadeColor(headColor, -0.22);
     ctx.beginPath();
@@ -3976,7 +4202,27 @@ function drawHead(
   ctx.fill();
   ctx.stroke();
 
-  // Tinted inner hair lock curves + cute gold hair clip
+  // Delicate animated hair wisp (ahoge) fluttering at crown
+  ctx.save();
+  ctx.translate(1.2, 0);
+  const ahogeFlutter = Math.sin(pose.earFlutter * 2.5) * 0.22;
+  ctx.rotate(ahogeFlutter);
+  ctx.strokeStyle = shadeColor(headColor, -0.32);
+  ctx.lineWidth = ow * 0.72;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(5.2, -6.5, 3.0, -13.0);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = ow * 0.42;
+  ctx.beginPath();
+  ctx.moveTo(1.2, -2.5);
+  ctx.quadraticCurveTo(4.5, -6.2, 2.6, -11.0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Tinted inner hair lock curves + cute gold hair clips with pearl centers
   ctx.strokeStyle = shadeColor(headColor, -0.34);
   ctx.lineWidth = ow * 0.46;
   [-1, 1].forEach((side) => {
@@ -3992,6 +4238,11 @@ function drawHead(
   drawRoundedRect(ctx, 2.5, 6.8, 4.4, 2.2, 1.0);
   ctx.fill();
   ctx.stroke();
+  // Tiny pearl dot on hair clip
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(4.7, 7.9, 0.65, 0, Math.PI * 2);
+  ctx.fill();
 
   [
     { x: -11.8, y: -8.8, a: -2.4 + pose.earFlutter * 0.5 },
@@ -4397,6 +4648,26 @@ export function drawCharacterFrame(
   ctx.arc(1.5, 0, 12.2, -0.95, 0.95);
   ctx.stroke();
 
+  // Delicate micro-rivets along armor lateral seams
+  ctx.fillStyle = shadeColor(config.trimColor, 0.35);
+  ctx.strokeStyle = config.outlineColor;
+  ctx.lineWidth = ow * 0.4;
+  [-10.5, -5.5, 0, 5.5, 10.5].forEach((ry) => {
+    ctx.beginPath();
+    ctx.arc(-7.8, ry, 0.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Delicate engraved scrollwork line on chest
+  ctx.strokeStyle = `${config.trimColor}88`;
+  ctx.lineWidth = ow * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(3.2, -8.5);
+  ctx.quadraticCurveTo(6.5, -4.0, 7.8, 0);
+  ctx.quadraticCurveTo(6.5, 4.0, 3.2, 8.5);
+  ctx.stroke();
+
   // Sculpted Collar Trim with metallic specular streak + Forward Chest Brooch
   ctx.fillStyle = makeLitGrad(ctx, 5, 0, 11, config.trimColor, lx, ly, 0.38, -0.22);
   ctx.strokeStyle = shadeColor(config.trimColor, -0.4);
@@ -4404,6 +4675,14 @@ export function drawCharacterFrame(
   drawRoundedRect(ctx, 4.0, -10.8, 5.0, 21.6, 2.5);
   ctx.fill();
   ctx.stroke();
+
+  // Delicate filigree stitching along collar edge
+  ctx.fillStyle = '#FFFFFF';
+  [-8.0, -4.0, 0, 4.0, 8.0].forEach((cy) => {
+    ctx.beginPath();
+    ctx.arc(4.6, cy, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  });
 
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   drawRoundedRect(ctx, 4.8, -7.2 + Math.sin(cycleRad) * 1.4, 1.8, 6.2, 0.9);
@@ -4422,10 +4701,26 @@ export function drawCharacterFrame(
   ctx.arc(10.3, -0.6, 0.75, 0, Math.PI * 2);
   ctx.fill();
 
-  // Tiny center back-belt clasp
-  ctx.fillStyle = shadeColor(config.suitColor, -0.22);
+  // Tailored waist belt with metallic engraved buckle & gemstone
+  ctx.fillStyle = shadeColor(config.suitColor, -0.32);
+  ctx.strokeStyle = config.outlineColor;
+  ctx.lineWidth = ow * 0.5;
+  drawRoundedRect(ctx, -7.5, -8.5, 3.2, 17.0, 1.4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Central brass belt buckle with gem inlay
+  ctx.fillStyle = makeLitGrad(ctx, -6.2, 0, 3.5, config.trimColor, lx, ly, 0.42, -0.22);
+  ctx.strokeStyle = shadeColor(config.trimColor, -0.45);
+  ctx.lineWidth = ow * 0.45;
+  drawRoundedRect(ctx, -7.6, -3.2, 3.6, 6.4, 1.2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Micro buckle gem
+  ctx.fillStyle = config.energyColor;
   ctx.beginPath();
-  ctx.ellipse(-6.2, 0, 2.2, 7.6, 0, 0, Math.PI * 2);
+  ctx.arc(-5.8, 0, 0.95, 0, Math.PI * 2);
   ctx.fill();
 
   // Shirt armor/pattern variants (0..4) driven by Inventory shirt model
@@ -4505,6 +4800,13 @@ export function drawCharacterFrame(
     ctx.fillStyle = 'rgba(255,255,255,0.58)';
     ctx.beginPath();
     ctx.ellipse(lx * 1.9, ly * 1.5, 2.6, 1.15, chestLightAng, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pauldron micro-rivet studs
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(lx * 0.8 - 1.2, ly * 0.8 - 2.2, 0.65, 0, Math.PI * 2);
+    ctx.arc(lx * 0.8 - 1.2, ly * 0.8 + 2.2, 0.65, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = config.trimColor;

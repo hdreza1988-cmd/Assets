@@ -1,8 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { Crosshair, Heart, RotateCw, ShieldAlert, Skull, Volume2, VolumeX } from 'lucide-react';
+import {
+  Crosshair,
+  Flame,
+  Heart,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  ShieldAlert,
+  Skull,
+  Swords,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
 import { ANIMATION_MAP, DIRECTIONS, angleToDirectionIndex } from '../data/presets';
+import { drawEnemyFrame } from '../engine/enemyRenderer';
 import { drawCharacterFrame } from '../engine/renderer';
 import { AnimationState, CharacterConfig, ShotStyle } from '../types/character';
+import { EnemyDefinition } from '../types/enemy';
 import {
   playDeathSfx,
   playHitSfx,
@@ -14,6 +31,8 @@ import {
 
 interface PlayableArenaProps {
   config: CharacterConfig;
+  spawnEnemyDef?: EnemyDefinition | null;
+  onClearSpawnDef?: () => void;
 }
 
 interface Bullet {
@@ -57,12 +76,60 @@ interface Hazard {
   r: number;
 }
 
+interface ActiveEnemy {
+  id: number;
+  def: EnemyDefinition;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  dir: number; // 0..7
+  hp: number;
+  maxHp: number;
+  state: 'idle' | 'walk' | 'attack' | 'hit' | 'death';
+  stateTimer: number;
+  attackCooldown: number;
+  flash: number;
+  walkClock: number;
+}
+
+interface EnemyProjectile {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  radius: number;
+  life: number;
+  damage: number;
+  style: 'bullet' | 'laser' | 'missile' | 'acid' | 'fire' | 'magic';
+}
+
+interface FloatingText {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 const ARENA_W = 860;
 const ARENA_H = 480;
 const MAX_AMMO = 12;
 const MAX_HP = 100;
 
-export function PlayableArena({ config }: PlayableArenaProps) {
+let nextEnemyId = 1;
+let nextProjId = 1;
+
+export function PlayableArena({
+  config,
+  spawnEnemyDef,
+  onClearSpawnDef,
+}: PlayableArenaProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const configRef = useRef(config);
   configRef.current = config;
@@ -70,6 +137,8 @@ export function PlayableArena({ config }: PlayableArenaProps) {
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+
+  const [selectedSpawnId, setSelectedSpawnId] = useState<string>(ENEMIES_DATA[0].id);
 
   const [hud, setHud] = useState<{
     hp: number;
@@ -79,6 +148,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     dirLabel: string;
     score: number;
     reloading: boolean;
+    activeEnemiesCount: number;
   }>({
     hp: MAX_HP,
     ammo: MAX_AMMO,
@@ -87,6 +157,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     dirLabel: 'شرق',
     score: 0,
     reloading: false,
+    activeEnemiesCount: 0,
   });
 
   const simRef = useRef<{
@@ -114,6 +185,9 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     particles: Particle[];
     targets: Target[];
     hazards: Hazard[];
+    enemies: ActiveEnemy[];
+    enemyProjectiles: EnemyProjectile[];
+    floatingTexts: FloatingText[];
     hudTick: number;
   }>({
     px: ARENA_W / 2,
@@ -139,19 +213,120 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     bullets: [],
     particles: [],
     targets: [
-      { id: 1, x: 150, y: 120, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 2, x: ARENA_W - 150, y: 120, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 3, x: 150, y: ARENA_H - 120, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 4, x: ARENA_W - 150, y: ARENA_H - 120, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 5, x: ARENA_W / 2, y: 80, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 6, x: ARENA_W / 2, y: ARENA_H - 80, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 1, x: 130, y: 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 2, x: ARENA_W - 130, y: 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 3, x: 130, y: ARENA_H - 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 4, x: ARENA_W - 130, y: ARENA_H - 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
     ],
     hazards: [
-      { x: 250, y: 240, vx: 0, vy: 76, r: 16 },
-      { x: ARENA_W - 250, y: 240, vx: 0, vy: -76, r: 16 },
+      { x: 230, y: 240, vx: 0, vy: 70, r: 15 },
+      { x: ARENA_W - 230, y: 240, vx: 0, vy: -70, r: 15 },
     ],
+    enemies: [],
+    enemyProjectiles: [],
+    floatingTexts: [],
     hudTick: 0,
   });
+
+  // Spawn enemy helper
+  const addEnemyInstance = (def: EnemyDefinition, x?: number, y?: number) => {
+    const s = simRef.current;
+    // Position near edge or random perimeter if not specified
+    let spawnX = x;
+    let spawnY = y;
+    if (spawnX === undefined || spawnY === undefined) {
+      const edge = Math.floor(Math.random() * 4);
+      if (edge === 0) {
+        spawnX = 70 + Math.random() * (ARENA_W - 140);
+        spawnY = 60;
+      } else if (edge === 1) {
+        spawnX = ARENA_W - 60;
+        spawnY = 70 + Math.random() * (ARENA_H - 140);
+      } else if (edge === 2) {
+        spawnX = 70 + Math.random() * (ARENA_W - 140);
+        spawnY = ARENA_H - 60;
+      } else {
+        spawnX = 60;
+        spawnY = 70 + Math.random() * (ARENA_H - 140);
+      }
+    }
+
+    const newEnemy: ActiveEnemy = {
+      id: nextEnemyId++,
+      def,
+      x: spawnX,
+      y: spawnY,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      dir: 2,
+      hp: def.hp,
+      maxHp: def.hp,
+      state: 'idle',
+      stateTimer: 0,
+      attackCooldown: 1.0 + Math.random() * 0.8,
+      flash: 0,
+      walkClock: Math.random() * 10,
+    };
+
+    s.enemies.push(newEnemy);
+
+    // Spawn puff
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 60;
+      s.particles.push({
+        x: spawnX,
+        y: spawnY,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 3 + Math.random() * 2,
+        color: def.energyColor,
+        life: 0.4,
+        maxLife: 0.4,
+      });
+    }
+  };
+
+  // Check incoming initial enemy prop
+  useEffect(() => {
+    if (spawnEnemyDef) {
+      addEnemyInstance(spawnEnemyDef);
+      onClearSpawnDef?.();
+    }
+  }, [spawnEnemyDef, onClearSpawnDef]);
+
+  // Initial populate with 2 friendly starter adversaries if empty
+  useEffect(() => {
+    if (simRef.current.enemies.length === 0) {
+      addEnemyInstance(ENEMIES_DATA[0], 180, 160); // Cyber Recon Drone
+      addEnemyInstance(ENEMIES_DATA[10], ARENA_W - 180, ARENA_H - 160); // Acid Slug
+    }
+  }, []);
+
+  const handleSpawnSelected = () => {
+    const found = ENEMIES_DATA.find((e) => e.id === selectedSpawnId);
+    if (found) {
+      addEnemyInstance(found);
+    }
+  };
+
+  const handleSpawnRandom = () => {
+    const rand = ENEMIES_DATA[Math.floor(Math.random() * ENEMIES_DATA.length)];
+    addEnemyInstance(rand);
+  };
+
+  const handleSpawnWave = (count = 3) => {
+    for (let i = 0; i < count; i++) {
+      const rand = ENEMIES_DATA[Math.floor(Math.random() * ENEMIES_DATA.length)];
+      addEnemyInstance(rand);
+    }
+  };
+
+  const handleClearEnemies = () => {
+    simRef.current.enemies = [];
+    simRef.current.enemyProjectiles = [];
+  };
 
   const triggerReload = () => {
     const s = simRef.current;
@@ -225,11 +400,17 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     s.hitInvuln = 0;
     s.bullets = [];
     s.particles = [];
+    s.enemyProjectiles = [];
+    s.floatingTexts = [];
     s.targets.forEach((t) => {
       t.hp = t.maxHp;
       t.respawnTimer = 0;
       t.flash = 0;
     });
+    // Re-seed 2 enemies
+    s.enemies = [];
+    addEnemyInstance(ENEMIES_DATA[0], 180, 160);
+    addEnemyInstance(ENEMIES_DATA[10], ARENA_W - 180, ARENA_H - 160);
   };
 
   const fireShot = () => {
@@ -243,9 +424,10 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     const shotStyle: ShotStyle = cfg.shotStyle ?? 'single_bolt';
 
     s.ammo -= 1;
-    s.shootCooldown = shotStyle === 'triple_fan' ? 0.28 : shotStyle === 'piercing_beam' ? 0.26 : 0.2;
+    s.shootCooldown =
+      shotStyle === 'triple_fan' ? 0.28 : shotStyle === 'piercing_beam' ? 0.26 : 0.2;
     s.state = 'shoot';
-    s.frame = 2.8; // Crisp muzzle flash peak synced to 32-frame shoot track
+    s.frame = 2.8;
     s.stateTimer = 0.34;
     s.shake = shotStyle === 'piercing_beam' || shotStyle === 'triple_fan' ? 3.5 : 2.3;
 
@@ -256,7 +438,14 @@ export function PlayableArena({ config }: PlayableArenaProps) {
     const by = s.py + Math.sin(angle) * muzzleDist;
     const col = cfg.energyColor;
 
-    const pushBullet = (ang: number, spd: number, ox = 0, oy = 0, waveSign = 0, life = 1.4) => {
+    const pushBullet = (
+      ang: number,
+      spd: number,
+      ox = 0,
+      oy = 0,
+      waveSign = 0,
+      life = 1.4
+    ) => {
       s.bullets.push({
         x: bx + ox,
         y: by + oy,
@@ -340,7 +529,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
       const s = simRef.current;
       const cfg = configRef.current;
 
-      // Smooth Movement with gentle acceleration & deceleration
+      // Smooth Movement
       let mx = 0;
       let my = 0;
       if (s.state !== 'death') {
@@ -360,7 +549,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
       s.px = Math.max(44, Math.min(ARENA_W - 44, s.px + s.vx * dt));
       s.py = Math.max(44, Math.min(ARENA_H - 44, s.py + s.vy * dt));
 
-      // 8-way aim toward mouse cursor with silky visual angle easing
+      // 8-way aim toward mouse cursor
       if (s.state !== 'death') {
         const aimAngle = Math.atan2(s.aimY - s.py, s.aimX - s.px);
         s.dir = angleToDirectionIndex(aimAngle);
@@ -380,7 +569,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
         fireShot();
       }
 
-      // State transitions with momentum settle
+      // State transitions
       const currentSpeed = Math.hypot(s.vx, s.vy);
       const isMovingAnim = moving || currentSpeed > 28;
       if (s.state === 'reload') {
@@ -406,7 +595,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
         }
       }
 
-      // Continuous 60fps sub-frame animation clock scaled smoothly by movement velocity
+      // Animation frame clock
       const meta = ANIMATION_MAP[s.state];
       const walkSpeedScale = Math.max(0.45, Math.min(1.12, currentSpeed / 215));
       const fps =
@@ -444,7 +633,134 @@ export function PlayableArena({ config }: PlayableArenaProps) {
         }
       }
 
-      // Update bullets
+      // ---------------- AI LOOP: UPDATE 50 ENEMIES ----------------
+      s.enemies = s.enemies.filter((en) => {
+        if (en.state === 'death') {
+          en.stateTimer -= dt;
+          return en.stateTimer > 0;
+        }
+
+        // Distance and angle to player
+        const dx = s.px - en.x;
+        const dy = s.py - en.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const targetAngle = Math.atan2(dy, dx);
+
+        en.angle = targetAngle;
+        en.dir = angleToDirectionIndex(targetAngle);
+
+        if (en.attackCooldown > 0) en.attackCooldown = Math.max(0, en.attackCooldown - dt);
+        if (en.flash > 0) en.flash = Math.max(0, en.flash - dt * 4);
+
+        if (en.stateTimer > 0) {
+          en.stateTimer -= dt;
+          if (en.stateTimer <= 0 && (en.state === 'attack' || en.state === 'hit')) {
+            en.state = 'walk';
+          }
+        }
+
+        // Movement AI
+        const isMelee = en.def.attackRange < 85;
+        const stopDist = isMelee ? 34 : Math.min(en.def.attackRange * 0.75, 230);
+
+        if (dist > stopDist && en.state !== 'attack' && en.state !== 'hit') {
+          const spd = en.def.speed * 0.95;
+          en.vx = Math.cos(targetAngle) * spd;
+          en.vy = Math.sin(targetAngle) * spd;
+          en.x = Math.max(38, Math.min(ARENA_W - 38, en.x + en.vx * dt));
+          en.y = Math.max(38, Math.min(ARENA_H - 38, en.y + en.vy * dt));
+          en.walkClock += dt * (spd / 4);
+          en.state = 'walk';
+        } else if (en.state !== 'attack' && en.state !== 'hit') {
+          en.state = 'idle';
+        }
+
+        // Enemy Attack Behavior
+        if (
+          en.attackCooldown <= 0 &&
+          dist <= en.def.attackRange + 30 &&
+          s.state !== 'death'
+        ) {
+          en.state = 'attack';
+          en.stateTimer = 0.5;
+          en.attackCooldown = Math.max(1.0, en.def.attackCooldown);
+
+          if (isMelee) {
+            // Melee swipe / dash
+            if (dist < en.def.size + 32 && s.hitInvuln <= 0) {
+              triggerHit(en.def.damage);
+              playHitSfx(mutedRef.current);
+            }
+          } else {
+            // Ranged projectile
+            const projSpeed = 320;
+            const isSpread =
+              en.def.attackType.includes('triple') ||
+              en.def.attackType.includes('barrage') ||
+              en.def.attackType.includes('fan');
+            const angleOffsets = isSpread ? [-0.22, 0, 0.22] : [0];
+
+            for (const offset of angleOffsets) {
+              const fireAngle = targetAngle + offset;
+              s.enemyProjectiles.push({
+                id: nextProjId++,
+                x: en.x + Math.cos(fireAngle) * (en.def.size + 10),
+                y: en.y + Math.sin(fireAngle) * (en.def.size + 10),
+                vx: Math.cos(fireAngle) * projSpeed,
+                vy: Math.sin(fireAngle) * projSpeed,
+                color: en.def.energyColor,
+                radius: en.def.attackType.includes('boulder') ? 8 : 5,
+                life: 2.2,
+                damage: en.def.damage,
+                style:
+                  en.def.category === 'plague_mutant'
+                    ? 'acid'
+                    : en.def.category === 'ancient_mystic'
+                      ? 'magic'
+                      : 'bullet',
+              });
+            }
+          }
+        }
+
+        // Contact collision damage
+        if (dist < en.def.size + 18 && s.state !== 'death' && s.hitInvuln <= 0) {
+          triggerHit(Math.max(10, Math.round(en.def.damage * 0.4)));
+        }
+
+        return true;
+      });
+
+      // Update Enemy Projectiles
+      s.enemyProjectiles = s.enemyProjectiles.filter((ep) => {
+        ep.x += ep.vx * dt;
+        ep.y += ep.vy * dt;
+        ep.life -= dt;
+
+        if (
+          ep.life <= 0 ||
+          ep.x < 16 ||
+          ep.x > ARENA_W - 16 ||
+          ep.y < 16 ||
+          ep.y > ARENA_H - 16
+        ) {
+          return false;
+        }
+
+        // Hit player
+        if (
+          Math.hypot(ep.x - s.px, ep.y - s.py) < 22 &&
+          s.state !== 'death' &&
+          s.hitInvuln <= 0
+        ) {
+          triggerHit(ep.damage);
+          return false;
+        }
+
+        return true;
+      });
+
+      // ---------------- UPDATE PLAYER BULLETS ----------------
       s.bullets = s.bullets.filter((b) => {
         b.age += dt;
         if (b.style === 'homing_spark' && b.waveSign) {
@@ -459,10 +775,99 @@ export function PlayableArena({ config }: PlayableArenaProps) {
           b.y += b.vy * dt;
         }
         b.life -= dt;
-        if (b.life <= 0 || b.x < 16 || b.x > ARENA_W - 16 || b.y < 16 || b.y > ARENA_H - 16) {
+        if (
+          b.life <= 0 ||
+          b.x < 16 ||
+          b.x > ARENA_W - 16 ||
+          b.y < 16 ||
+          b.y > ARENA_H - 16
+        ) {
           return false;
         }
-        const hitRadius = b.style === 'crescent_slash' || b.style === 'bubble_orb' ? 32 : 26;
+        const hitRadius =
+          b.style === 'crescent_slash' || b.style === 'bubble_orb' ? 32 : 26;
+
+        // Collision with 50 Enemies
+        for (const en of s.enemies) {
+          if (en.state === 'death') continue;
+          if (Math.hypot(b.x - en.x, b.y - en.y) < en.def.size + 14) {
+            const dmg = 25;
+            en.hp -= dmg;
+            en.flash = 1.0;
+            en.state = 'hit';
+            en.stateTimer = 0.22;
+
+            // Particles
+            for (let i = 0; i < 6; i++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 60 + Math.random() * 110;
+              s.particles.push({
+                x: b.x,
+                y: b.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                r: 2.5 + Math.random() * 2.5,
+                color: en.def.energyColor,
+                life: 0.35,
+                maxLife: 0.35,
+              });
+            }
+
+            // Damage floating text
+            s.floatingTexts.push({
+              id: Math.random(),
+              x: en.x + (Math.random() - 0.5) * 16,
+              y: en.y - en.def.size - 10,
+              text: `-${dmg}`,
+              color: '#FFFFFF',
+              life: 0.7,
+              maxLife: 0.7,
+            });
+
+            playHitSfx(mutedRef.current);
+
+            // Enemy Defeated
+            if (en.hp <= 0) {
+              en.hp = 0;
+              en.state = 'death';
+              en.stateTimer = 0.6;
+              s.score += en.def.scoreValue;
+
+              // Score text
+              s.floatingTexts.push({
+                id: Math.random(),
+                x: en.x,
+                y: en.y - en.def.size - 20,
+                text: `+${en.def.scoreValue}`,
+                color: '#FFD166',
+                life: 0.9,
+                maxLife: 0.9,
+              });
+
+              // Death particles
+              for (let i = 0; i < 14; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const spd = 90 + Math.random() * 150;
+                s.particles.push({
+                  x: en.x,
+                  y: en.y,
+                  vx: Math.cos(a) * spd,
+                  vy: Math.sin(a) * spd,
+                  r: 3 + Math.random() * 4,
+                  color: i % 2 === 0 ? en.def.bodyColor : en.def.energyColor,
+                  life: 0.5,
+                  maxLife: 0.5,
+                });
+              }
+
+              playTargetBreakSfx(mutedRef.current);
+            }
+
+            return false;
+          }
+        }
+
+        // Collision with targets
         for (const tg of s.targets) {
           if (tg.hp > 0 && Math.hypot(b.x - tg.x, b.y - tg.y) < hitRadius) {
             tg.hp -= 1;
@@ -502,7 +907,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
         return pt.life > 0;
       });
 
-      // Draw scene
+      // ---------------- RENDER SCENE ----------------
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -554,7 +959,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             ctx.restore();
           }
 
-          // Training targets (top-down wooden/bull's-eye crates)
+          // Training targets
           for (const tg of s.targets) {
             if (tg.hp <= 0) {
               ctx.save();
@@ -620,7 +1025,12 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             const gx = s.px + Math.cos(ang) * 32;
             const gy = s.py + Math.sin(ang) * 32;
             const floorGlow = ctx.createRadialGradient(gx, gy, 2, gx, gy, 44);
-            floorGlow.addColorStop(0, `${cfg.energyColor}${Math.round(flashAlpha * 255).toString(16).padStart(2, '0')}`);
+            floorGlow.addColorStop(
+              0,
+              `${cfg.energyColor}${Math.round(flashAlpha * 255)
+                .toString(16)
+                .padStart(2, '0')}`
+            );
             floorGlow.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = floorGlow;
             ctx.beginPath();
@@ -628,12 +1038,86 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             ctx.fill();
           }
 
-          // Character (with smooth 60fps sub-frame pose & interpolated angle)
-          drawCharacterFrame(ctx, s.px, s.py, 96, cfg, s.state, s.dir, s.frame, s.visualAngle);
+          // ---------------- RENDER 50 ENEMIES ----------------
+          for (const en of s.enemies) {
+            drawEnemyFrame(
+              ctx,
+              en.x,
+              en.y,
+              en.def,
+              en.dir,
+              en.walkClock,
+              en.angle,
+              en.state,
+              en.state === 'attack' ? 0.75 : 0
+            );
+
+            // Overhead Health Bar & Name Label
+            if (en.state !== 'death') {
+              const barW = Math.max(38, en.def.size * 1.8);
+              const barH = 4;
+              const bx = en.x - barW / 2;
+              const by = en.y - en.def.size - 14;
+
+              // Name in Persian
+              ctx.save();
+              ctx.font = 'bold 9px Vazirmatn, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+              ctx.shadowColor = '#000000';
+              ctx.shadowBlur = 3;
+              ctx.fillText(en.def.nameFa, en.x, by - 3);
+
+              // HP background
+              ctx.fillStyle = 'rgba(15, 20, 28, 0.75)';
+              ctx.fillRect(bx, by, barW, barH);
+
+              // HP fill
+              const pct = Math.max(0, Math.min(1, en.hp / en.maxHp));
+              ctx.fillStyle =
+                pct > 0.5 ? '#2ECC71' : pct > 0.25 ? '#F39C12' : '#E74C3C';
+              ctx.fillRect(bx, by, barW * pct, barH);
+
+              // Border
+              ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(bx, by, barW, barH);
+              ctx.restore();
+            }
+          }
+
+          // Enemy Projectiles
+          for (const ep of s.enemyProjectiles) {
+            ctx.save();
+            ctx.fillStyle = ep.color;
+            ctx.shadowColor = ep.color;
+            ctx.shadowBlur = 6;
+            ctx.beginPath();
+            ctx.arc(ep.x, ep.y, ep.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Character
+          drawCharacterFrame(
+            ctx,
+            s.px,
+            s.py,
+            96,
+            cfg,
+            s.state,
+            s.dir,
+            s.frame,
+            s.visualAngle
+          );
 
           // Reload radial progress arc around character
           if (s.reloading) {
-            const reloadDur = ANIMATION_MAP.reload.frameCount / ANIMATION_MAP.reload.defaultFps;
+            const reloadDur =
+              ANIMATION_MAP.reload.frameCount / ANIMATION_MAP.reload.defaultFps;
             const pct = Math.max(0, Math.min(1, 1 - s.stateTimer / reloadDur));
             ctx.save();
             ctx.strokeStyle = 'rgba(24,28,38,0.45)';
@@ -683,7 +1167,12 @@ export function PlayableArena({ config }: PlayableArenaProps) {
               ctx.lineWidth = 1.8;
               ctx.beginPath();
               ctx.arc(-4, 0, 15, -1.05, 1.05);
-              ctx.quadraticCurveTo(2, 0, -4 + Math.cos(-1.05) * 15, Math.sin(-1.05) * 15);
+              ctx.quadraticCurveTo(
+                2,
+                0,
+                -4 + Math.cos(-1.05) * 15,
+                Math.sin(-1.05) * 15
+              );
               ctx.closePath();
               ctx.fill();
               ctx.stroke();
@@ -758,7 +1247,26 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             ctx.restore();
           }
 
-          // Subtle aim reticle at mouse position
+          // Floating combat numbers
+          s.floatingTexts = s.floatingTexts.filter((ft) => {
+            ft.y -= dt * 28;
+            ft.life -= dt;
+            if (ft.life <= 0) return false;
+
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+            ctx.font = 'bold 12px Vazirmatn, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = ft.color;
+            ctx.shadowColor = '#000000';
+            ctx.shadowBlur = 4;
+            ctx.fillText(ft.text, ft.x, ft.y);
+            ctx.restore();
+
+            return true;
+          });
+
+          // Aim reticle at mouse position
           ctx.save();
           ctx.strokeStyle = 'rgba(255,255,255,0.85)';
           ctx.lineWidth = 1.8;
@@ -792,6 +1300,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
           dirLabel: d.labelFa,
           score: s.score,
           reloading: s.reloading,
+          activeEnemiesCount: s.enemies.filter((e) => e.state !== 'death').length,
         });
       }
 
@@ -810,7 +1319,7 @@ export function PlayableArena({ config }: PlayableArenaProps) {
 
   return (
     <div className="flex-1 min-w-0 p-4 lg:p-6 space-y-4">
-      {/* Unobtrusive Top HUD Strip */}
+      {/* Top HUD: Player status */}
       <div className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5 text-xs">
           <div className="flex items-center gap-1.5">
@@ -821,7 +1330,9 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             </span>
           </div>
 
-          <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+          <span className="text-[#CBD2DD]" aria-hidden="true">
+            ·
+          </span>
 
           <div className="flex items-center gap-1.5">
             <Crosshair className="w-4 h-4 text-[#E85D2A]" />
@@ -831,22 +1342,40 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             </span>
           </div>
 
-          <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+          <span className="text-[#CBD2DD]" aria-hidden="true">
+            ·
+          </span>
 
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-[#5A6275]">حالت</span>
             <span className="font-bold text-[#181C26]">
               {ANIMATION_MAP[hud.state].labelFa}
             </span>
-            <span className="text-[#818A9D]">({hud.dirLabel} · {hud.dirCode})</span>
+            <span className="text-[#818A9D]">
+              ({hud.dirLabel} · {hud.dirCode})
+            </span>
           </div>
 
-          <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+          <span className="text-[#CBD2DD]" aria-hidden="true">
+            ·
+          </span>
 
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-[#5A6275]">امتیاز</span>
             <span className="font-mono tabular-nums font-bold text-[#181C26]">
               {hud.score}
+            </span>
+          </div>
+
+          <span className="text-[#CBD2DD]" aria-hidden="true">
+            ·
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <Swords className="w-4 h-4 text-[#E85D2A]" />
+            <span className="font-semibold text-[#5A6275]">دشمنان فعال</span>
+            <span className="font-mono tabular-nums font-bold text-[#E85D2A]">
+              {hud.activeEnemiesCount}
             </span>
           </div>
         </div>
@@ -883,6 +1412,68 @@ export function PlayableArena({ config }: PlayableArenaProps) {
             className="p-1.5 rounded-md bg-[#F4F6F9] text-[#5A6275] hover:text-[#181C26] transition-colors"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Enemy Spawner Bar */}
+      <div className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="font-bold text-[#181C26] flex items-center gap-1.5 whitespace-nowrap">
+            <Flame className="w-4 h-4 text-[#E85D2A]" />
+            <span>احضار از بین ۵۰ مدل دشمن:</span>
+          </span>
+
+          <select
+            value={selectedSpawnId}
+            onChange={(e) => setSelectedSpawnId(e.target.value)}
+            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[260px] truncate"
+          >
+            {ENEMY_CATEGORIES.map((cat) => (
+              <optgroup key={cat.id} label={cat.labelFa}>
+                {ENEMIES_DATA.filter((e) => e.category === cat.id).map((enemy) => (
+                  <option key={enemy.id} value={enemy.id}>
+                    #{enemy.index} {enemy.nameFa} ({enemy.attackNameFa} - {enemy.hp} HP)
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={handleSpawnSelected}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#E85D2A] text-white font-bold hover:bg-[#D14E1E] transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>احضار</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSpawnRandom}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F6F9] text-[#181C26] font-semibold hover:bg-[#E8ECF2] transition-colors whitespace-nowrap"
+          >
+            <Zap className="w-3.5 h-3.5 text-[#E85D2A]" />
+            <span>احضار تصادفی</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSpawnWave(3)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F6F9] text-[#181C26] font-semibold hover:bg-[#E8ECF2] transition-colors whitespace-nowrap"
+          >
+            <Swords className="w-3.5 h-3.5 text-[#00B4D8]" />
+            <span>موج ۳تایی</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleClearEnemies}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F6F9] text-[#8C2626] font-semibold hover:bg-[#FAEAEA] transition-colors whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>پاکسازی دشمنان</span>
           </button>
         </div>
       </div>
@@ -924,17 +1515,21 @@ export function PlayableArena({ config }: PlayableArenaProps) {
         )}
       </div>
 
-      {/* Plain control legend */}
+      {/* Control legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5A6275] px-1">
         <p>
-          کنترل‌ها: حرکت در ۸ جهت با کلیدهای <strong className="font-mono text-[#181C26]">WASD</strong> یا جهت‌نماها · هدف‌گیری با ماوس · شلیک با کلیک چپ یا <strong className="font-mono text-[#181C26]">Space</strong> · ریلود با <strong className="font-mono text-[#181C26]">R</strong>
+          کنترل‌ها: حرکت در ۸ جهت با کلیدهای{' '}
+          <strong className="font-mono text-[#181C26]">WASD</strong> یا جهت‌نماها ·
+          هدف‌گیری با ماوس · شلیک با کلیک چپ یا{' '}
+          <strong className="font-mono text-[#181C26]">Space</strong> · ریلود با{' '}
+          <strong className="font-mono text-[#181C26]">R</strong>
         </p>
         <button
           type="button"
           onClick={resetArena}
           className="font-semibold text-[#181C26] underline underline-offset-4 hover:text-[#E85D2A]"
         >
-          بازنشانی زمین تست
+          بازنشانی کامل زمین مبارزه
         </button>
       </div>
     </div>
