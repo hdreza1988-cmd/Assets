@@ -14,19 +14,29 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { DRAGON_BOSSES_DATA, DRAGON_CLANS } from '../data/dragonBosses';
 import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
 import { ANIMATION_MAP, DIRECTIONS, angleToDirectionIndex } from '../data/presets';
+import {
+  TelegraphedZone,
+  buildTelegraphedZones,
+  drawTelegraphedZone,
+  isBossEnemy,
+  isPointInTelegraphedZone,
+} from '../engine/bossSpecials';
 import { drawEnemyFrame } from '../engine/enemyRenderer';
 import { drawCharacterFrame } from '../engine/renderer';
 import { AnimationState, CharacterConfig, ShotStyle } from '../types/character';
 import { EnemyDefinition } from '../types/enemy';
 import {
+  playBossImpactSfx,
   playDeathSfx,
   playHitSfx,
   playReloadEndSfx,
   playReloadStartSfx,
   playShootSfx,
   playTargetBreakSfx,
+  playWarningSfx,
 } from '../utils/audio';
 
 interface PlayableArenaProps {
@@ -90,6 +100,9 @@ interface ActiveEnemy {
   state: 'idle' | 'walk' | 'attack' | 'hit' | 'death';
   stateTimer: number;
   attackCooldown: number;
+  specialCooldown: number;
+  castingTimer: number;
+  castingLabelFa: string;
   flash: number;
   walkClock: number;
 }
@@ -149,6 +162,7 @@ export function PlayableArena({
     score: number;
     reloading: boolean;
     activeEnemiesCount: number;
+    activeBossWarning: string | null;
   }>({
     hp: MAX_HP,
     ammo: MAX_AMMO,
@@ -158,6 +172,7 @@ export function PlayableArena({
     score: 0,
     reloading: false,
     activeEnemiesCount: 0,
+    activeBossWarning: null,
   });
 
   const simRef = useRef<{
@@ -187,6 +202,7 @@ export function PlayableArena({
     hazards: Hazard[];
     enemies: ActiveEnemy[];
     enemyProjectiles: EnemyProjectile[];
+    telegraphedZones: TelegraphedZone[];
     floatingTexts: FloatingText[];
     hudTick: number;
   }>({
@@ -224,6 +240,7 @@ export function PlayableArena({
     ],
     enemies: [],
     enemyProjectiles: [],
+    telegraphedZones: [],
     floatingTexts: [],
     hudTick: 0,
   });
@@ -265,6 +282,9 @@ export function PlayableArena({
       state: 'idle',
       stateTimer: 0,
       attackCooldown: 1.0 + Math.random() * 0.8,
+      specialCooldown: isBossEnemy(def) ? 2.6 + Math.random() * 1.1 : 999,
+      castingTimer: 0,
+      castingLabelFa: '',
       flash: 0,
       walkClock: Math.random() * 10,
     };
@@ -305,10 +325,17 @@ export function PlayableArena({
   }, []);
 
   const handleSpawnSelected = () => {
-    const found = ENEMIES_DATA.find((e) => e.id === selectedSpawnId);
+    const found =
+      ENEMIES_DATA.find((e) => e.id === selectedSpawnId) ??
+      DRAGON_BOSSES_DATA.find((b) => b.id === selectedSpawnId);
     if (found) {
       addEnemyInstance(found);
     }
+  };
+
+  const handleSpawnRandomDragonBoss = () => {
+    const rand = DRAGON_BOSSES_DATA[Math.floor(Math.random() * DRAGON_BOSSES_DATA.length)];
+    addEnemyInstance(rand);
   };
 
   const handleSpawnRandom = () => {
@@ -326,6 +353,7 @@ export function PlayableArena({
   const handleClearEnemies = () => {
     simRef.current.enemies = [];
     simRef.current.enemyProjectiles = [];
+    simRef.current.telegraphedZones = [];
   };
 
   const triggerReload = () => {
@@ -401,6 +429,7 @@ export function PlayableArena({
     s.bullets = [];
     s.particles = [];
     s.enemyProjectiles = [];
+    s.telegraphedZones = [];
     s.floatingTexts = [];
     s.targets.forEach((t) => {
       t.hp = t.maxHp;
@@ -650,6 +679,15 @@ export function PlayableArena({
         en.dir = angleToDirectionIndex(targetAngle);
 
         if (en.attackCooldown > 0) en.attackCooldown = Math.max(0, en.attackCooldown - dt);
+        if (isBossEnemy(en.def) && en.specialCooldown > 0) {
+          en.specialCooldown = Math.max(0, en.specialCooldown - dt);
+        }
+        if (en.castingTimer > 0) {
+          en.castingTimer = Math.max(0, en.castingTimer - dt);
+          if (en.castingTimer <= 0) {
+            en.castingLabelFa = '';
+          }
+        }
         if (en.flash > 0) en.flash = Math.max(0, en.flash - dt * 4);
 
         if (en.stateTimer > 0) {
@@ -659,11 +697,51 @@ export function PlayableArena({
           }
         }
 
-        // Movement AI
+        const isCastingSpecial = en.castingTimer > 0;
+
+        // Boss Heavy Special Attack Trigger (telegraphed warning zone)
+        if (
+          isBossEnemy(en.def) &&
+          !isCastingSpecial &&
+          en.specialCooldown <= 0 &&
+          dist <= 450 &&
+          s.state !== 'death'
+        ) {
+          const { meta, zones } = buildTelegraphedZones(
+            en.id,
+            en.def,
+            en.x,
+            en.y,
+            s.px,
+            s.py,
+            ARENA_W,
+            ARENA_H
+          );
+          s.telegraphedZones.push(...zones);
+          en.castingTimer = meta.warningTime + meta.impactTime;
+          en.castingLabelFa = meta.nameFa;
+          en.specialCooldown = meta.cooldown;
+          en.state = 'attack';
+          en.stateTimer = meta.warningTime + meta.impactTime;
+          en.attackCooldown = Math.max(en.attackCooldown, 1.4);
+          playWarningSfx(mutedRef.current);
+
+          s.floatingTexts.push({
+            id: Math.random(),
+            x: en.x,
+            y: en.y - en.def.size - 28,
+            text: `⚠ ${meta.nameFa}!`,
+            color: meta.warningColor,
+            life: 1.35,
+            maxLife: 1.35,
+          });
+        }
+
+        // Movement AI (boss pauses menacingly while telegraphing heavy attack)
         const isMelee = en.def.attackRange < 85;
         const stopDist = isMelee ? 34 : Math.min(en.def.attackRange * 0.75, 230);
 
-        if (dist > stopDist && en.state !== 'attack' && en.state !== 'hit') {
+        if (dist > stopDist && en.state !== 'attack' && en.state !== 'hit' && en.castingTimer <= 0) {
           const spd = en.def.speed * 0.95;
           en.vx = Math.cos(targetAngle) * spd;
           en.vy = Math.sin(targetAngle) * spd;
@@ -671,12 +749,13 @@ export function PlayableArena({
           en.y = Math.max(38, Math.min(ARENA_H - 38, en.y + en.vy * dt));
           en.walkClock += dt * (spd / 4);
           en.state = 'walk';
-        } else if (en.state !== 'attack' && en.state !== 'hit') {
+        } else if (en.state !== 'attack' && en.state !== 'hit' && en.castingTimer <= 0) {
           en.state = 'idle';
         }
 
-        // Enemy Attack Behavior
+        // Normal Enemy Attack Behavior (suppressed while casting heavy special)
         if (
+          en.castingTimer <= 0 &&
           en.attackCooldown <= 0 &&
           dist <= en.def.attackRange + 30 &&
           s.state !== 'death'
@@ -729,6 +808,76 @@ export function PlayableArena({
         }
 
         return true;
+      });
+
+      // Update Boss Telegraphed Heavy Special Zones
+      const impactAudioFired = new Set<number>();
+      s.telegraphedZones = s.telegraphedZones.filter((z) => {
+        z.elapsed += dt;
+        if (z.phase === 'warning' && z.elapsed >= z.warningTime) {
+          z.phase = 'impact';
+          s.shake = Math.max(s.shake, 9);
+          if (!impactAudioFired.has(z.bossId)) {
+            impactAudioFired.add(z.bossId);
+            playBossImpactSfx(mutedRef.current);
+          }
+          // Heavy elemental impact particles
+          const count = z.shape === 'beam' ? 12 : 16;
+          for (let i = 0; i < count; i++) {
+            let px = z.x;
+            let py = z.y;
+            if (z.shape === 'beam') {
+              const along = Math.random() * z.length;
+              px = z.x + Math.cos(z.angle) * along;
+              py = z.y + Math.sin(z.angle) * along;
+            } else if (z.shape === 'cone') {
+              const rr = Math.random() * z.radius;
+              const aa = z.angle + (Math.random() - 0.5) * 2 * z.halfAngle;
+              px = z.x + Math.cos(aa) * rr;
+              py = z.y + Math.sin(aa) * rr;
+            } else {
+              const rr = Math.random() * z.radius;
+              const aa = Math.random() * Math.PI * 2;
+              px = z.x + Math.cos(aa) * rr;
+              py = z.y + Math.sin(aa) * rr;
+            }
+            const a = Math.random() * Math.PI * 2;
+            const spd = 70 + Math.random() * 140;
+            s.particles.push({
+              x: px,
+              y: py,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd,
+              r: 3.5 + Math.random() * 3.5,
+              color: i % 2 === 0 ? z.blastColor : z.warningColor,
+              life: 0.48,
+              maxLife: 0.48,
+            });
+          }
+        }
+
+        // Exact pixel-matched heavy hit detection during impact window
+        if (
+          z.phase === 'impact' &&
+          !z.hasHitPlayer &&
+          s.state !== 'death' &&
+          s.hitInvuln <= 0 &&
+          isPointInTelegraphedZone(s.px, s.py, z, 12)
+        ) {
+          z.hasHitPlayer = true;
+          triggerHit(z.damage);
+          s.floatingTexts.push({
+            id: Math.random(),
+            x: s.px,
+            y: s.py - 34,
+            text: `-${z.damage} ضربه سنگین!`,
+            color: z.warningColor,
+            life: 1.0,
+            maxLife: 1.0,
+          });
+        }
+
+        return z.elapsed < z.warningTime + z.impactTime;
       });
 
       // Update Enemy Projectiles
@@ -831,7 +980,12 @@ export function PlayableArena({
               en.hp = 0;
               en.state = 'death';
               en.stateTimer = 0.6;
+              en.castingTimer = 0;
               s.score += en.def.scoreValue;
+              // Cancel any pending warning telegraphs from this slain boss
+              s.telegraphedZones = s.telegraphedZones.filter(
+                (z) => !(z.bossId === en.id && z.phase === 'warning')
+              );
 
               // Score text
               s.floatingTexts.push({
@@ -1038,7 +1192,13 @@ export function PlayableArena({
             ctx.fill();
           }
 
-          // ---------------- RENDER 50 ENEMIES ----------------
+          // ---------------- RENDER TELEGRAPHED BOSS WARNING ZONES (below actors) ----------------
+          const nowSec = now * 0.001;
+          for (const z of s.telegraphedZones) {
+            drawTelegraphedZone(ctx, z, nowSec);
+          }
+
+          // ---------------- RENDER 50 ENEMIES & 50 DRAGON BOSSES ----------------
           for (const en of s.enemies) {
             drawEnemyFrame(
               ctx,
@@ -1082,6 +1242,17 @@ export function PlayableArena({
               ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
               ctx.lineWidth = 1;
               ctx.strokeRect(bx, by, barW, barH);
+
+              // Special attack telegraph warning badge above charging boss
+              if (en.castingTimer > 0 && en.castingLabelFa) {
+                const pulse = 0.65 + 0.35 * Math.sin(nowSec * 18);
+                ctx.globalAlpha = pulse;
+                ctx.font = 'bold 11px Vazirmatn, sans-serif';
+                ctx.fillStyle = '#FFE066';
+                ctx.shadowColor = '#FF2E63';
+                ctx.shadowBlur = 8;
+                ctx.fillText(`⚠ ${en.castingLabelFa}`, en.x, by - 16);
+              }
               ctx.restore();
             }
           }
@@ -1292,6 +1463,7 @@ export function PlayableArena({
       if (s.hudTick >= 0.08) {
         s.hudTick = 0;
         const d = DIRECTIONS[s.dir];
+        const warningZone = s.telegraphedZones.find((z) => z.phase === 'warning');
         setHud({
           hp: s.hp,
           ammo: s.ammo,
@@ -1301,6 +1473,9 @@ export function PlayableArena({
           score: s.score,
           reloading: s.reloading,
           activeEnemiesCount: s.enemies.filter((e) => e.state !== 'death').length,
+          activeBossWarning: warningZone
+            ? `${warningZone.bossNameFa}: ${warningZone.labelFa}`
+            : null,
         });
       }
 
@@ -1421,14 +1596,23 @@ export function PlayableArena({
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="font-bold text-[#181C26] flex items-center gap-1.5 whitespace-nowrap">
             <Flame className="w-4 h-4 text-[#E85D2A]" />
-            <span>احضار از بین ۵۰ مدل دشمن:</span>
+            <span>احضار دشمن یا باس اژدها:</span>
           </span>
 
           <select
             value={selectedSpawnId}
             onChange={(e) => setSelectedSpawnId(e.target.value)}
-            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[260px] truncate"
+            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[270px] truncate"
           >
+            {DRAGON_CLANS.map((clan) => (
+              <optgroup key={clan.id} label={`باس اژدها: ${clan.labelFa}`}>
+                {DRAGON_BOSSES_DATA.filter((b) => b.clan === clan.id).map((boss) => (
+                  <option key={boss.id} value={boss.id}>
+                    باس #{boss.index} {boss.nameFa} ({boss.elementFa} - {boss.hp} HP)
+                  </option>
+                ))}
+              </optgroup>
+            ))}
             {ENEMY_CATEGORIES.map((cat) => (
               <optgroup key={cat.id} label={cat.labelFa}>
                 {ENEMIES_DATA.filter((e) => e.category === cat.id).map((enemy) => (
@@ -1453,11 +1637,19 @@ export function PlayableArena({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handleSpawnRandomDragonBoss}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#181C26] text-white font-bold hover:bg-[#2B303E] transition-colors whitespace-nowrap"
+          >
+            <Flame className="w-3.5 h-3.5 text-[#FFD166]" />
+            <span>باس اژدها تصادفی</span>
+          </button>
+          <button
+            type="button"
             onClick={handleSpawnRandom}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F6F9] text-[#181C26] font-semibold hover:bg-[#E8ECF2] transition-colors whitespace-nowrap"
           >
             <Zap className="w-3.5 h-3.5 text-[#E85D2A]" />
-            <span>احضار تصادفی</span>
+            <span>دشمن تصادفی</span>
           </button>
           <button
             type="button"
@@ -1497,6 +1689,13 @@ export function PlayableArena({
           className="w-full h-auto rounded-lg cursor-crosshair block"
           style={{ aspectRatio: `${ARENA_W} / ${ARENA_H}` }}
         />
+
+        {hud.activeBossWarning && hud.state !== 'death' && (
+          <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-[#B91C1C]/90 border border-[#FCA5A5] text-white text-xs font-extrabold shadow-lg animate-pulse flex items-center gap-2 whitespace-nowrap">
+            <ShieldAlert className="w-4 h-4 text-[#FFE066]" />
+            <span>اخطار حمله ویژه! از محدوده خارج شوید — {hud.activeBossWarning}</span>
+          </div>
+        )}
 
         {hud.state === 'death' && (
           <div className="absolute inset-3 rounded-lg bg-[#181C26]/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-3 text-white">

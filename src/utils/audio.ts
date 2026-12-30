@@ -172,3 +172,40 @@ export function playTargetBreakSfx(muted: boolean) {
   osc.stop(now + 0.11);
 }
 
+export function playWarningSfx(muted: boolean) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [0, 0.22].forEach((dt) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(520, now + dt);
+    osc.frequency.linearRampToValueAtTime(760, now + dt + 0.13);
+    gain.gain.setValueAtTime(0.06, now + dt);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + dt);
+    osc.stop(now + dt + 0.17);
+  });
+}
+
+export function playBossImpactSfx(muted: boolean) {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(160, now);
+  osc.frequency.exponentialRampToValueAtTime(36, now + 0.36);
+  gain.gain.setValueAtTime(0.16, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.4);
+}

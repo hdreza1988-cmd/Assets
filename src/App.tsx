@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BossStudioView } from './components/BossStudioView';
 import { CustomizerPanel } from './components/CustomizerPanel';
 import { EnemyStudioView } from './components/EnemyStudioView';
 import { ExportView } from './components/ExportView';
@@ -58,6 +59,7 @@ const MOBILE_TABS: { id: StudioTab; label: string }[] = [
   { id: 'turntable', label: '۸ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان' },
+  { id: 'bosses', label: 'باس اژدها' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت' },
   { id: 'export', label: 'خروجی' },
@@ -252,7 +254,7 @@ export default function App() {
 
       {/* Main Studio Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {activeTab !== 'enemies' && (
+        {activeTab !== 'enemies' && activeTab !== 'bosses' && (
           <CustomizerPanel
             config={config}
             cellSize={cellSize}
@@ -291,6 +293,10 @@ export default function App() {
 
         {activeTab === 'enemies' && (
           <EnemyStudioView onSelectForArena={handleFightEnemyInArena} />
+        )}
+
+        {activeTab === 'bosses' && (
+          <BossStudioView onSelectForArena={handleFightEnemyInArena} />
         )}
 
         {activeTab === 'arena' && (

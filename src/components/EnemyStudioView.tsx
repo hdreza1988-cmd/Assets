@@ -79,12 +79,16 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
           }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-          // Dark tactical grid floor
-          ctx.fillStyle = '#161B26';
+          // Soft bright-slate studio floor with subtle spotlight so cartoon colors pop
+          const bgGrad = ctx.createRadialGradient(w / 2, h / 2, 16, w / 2, h / 2, w * 0.68);
+          bgGrad.addColorStop(0, '#364159');
+          bgGrad.addColorStop(0.62, '#242C3D');
+          bgGrad.addColorStop(1, '#1A202E');
+          ctx.fillStyle = bgGrad;
           ctx.fillRect(0, 0, w, h);
 
           // Subtle checker tiles
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
           for (let gx = 0; gx < w; gx += 32) {
             for (let gy = 0; gy < h; gy += 32) {
               if ((gx / 32 + gy / 32) % 2 === 0) {
@@ -94,8 +98,8 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
           }
 
           // Targeting reticle ring
-          ctx.strokeStyle = `${selectedEnemy.energyColor}33`;
-          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = `${selectedEnemy.energyColor}55`;
+          ctx.lineWidth = 1.6;
           ctx.setLineDash([4, 6]);
           ctx.beginPath();
           ctx.arc(w / 2, h / 2, selectedEnemy.size * 1.6, 0, Math.PI * 2);
@@ -461,13 +465,19 @@ function MiniEnemyCanvas({ enemy }: { enemy: EnemyDefinition }) {
     canvas.height = 64 * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = '#181C26';
+    const bgGrad = ctx.createRadialGradient(32, 32, 4, 32, 32, 42);
+    bgGrad.addColorStop(0, '#38435C');
+    bgGrad.addColorStop(1, '#1E2536');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 64, 64);
+
+    // Auto-fit scale so giant bosses don't clip and tiny swarmers stay crisp
+    const fitScale = Math.max(0.56, Math.min(1.18, 22 / Math.max(14, enemy.size)));
     ctx.save();
     ctx.translate(32, 32);
-    ctx.scale(1.15, 1.15);
+    ctx.scale(fitScale, fitScale);
     ctx.translate(-32, -32);
-    drawEnemyFrame(ctx, 32, 32, enemy, 2, 0, 0, 'idle');
+    drawEnemyFrame(ctx, 32, 32, enemy, 1, 0, Math.PI / 6, 'idle');
     ctx.restore();
   }, [enemy]);
 

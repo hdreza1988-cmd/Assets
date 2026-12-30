@@ -12,6 +12,7 @@ const NAV_TABS: { id: StudioTab; label: string }[] = [
   { id: 'turntable', label: 'پیش‌نمایش ۸ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان (۵۰ مدل)' },
+  { id: 'bosses', label: 'باس‌های اژدها (۵۰ مدل)' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت انیمیشن' },
   { id: 'export', label: 'خروجی بازی' },
@@ -25,8 +26,8 @@ export function TopBar({ activeTab, onTabChange, onQuickExportZip, exporting }: 
         استودیو کاراکتر تاپ‌داون
       </span>
 
-      {/* Zone 2: 4 clean single-line navigation tabs */}
-      <nav className="hidden md:flex items-center gap-7" aria-label="بخش‌های استودیو">
+      {/* Zone 2: clean single-line navigation tabs */}
+      <nav className="hidden md:flex items-center gap-4 lg:gap-6 overflow-x-auto" aria-label="بخش‌های استودیو">
         {NAV_TABS.map((tab) => {
           const active = activeTab === tab.id;
           return (
