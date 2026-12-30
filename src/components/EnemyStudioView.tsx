@@ -33,6 +33,7 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
   const [turntableRunning, setTurntableRunning] = useState(true);
   const [inspectorState, setInspectorState] = useState<'idle' | 'walk' | 'attack' | 'hit'>('walk');
   const [attackTriggerTime, setAttackTriggerTime] = useState(0);
+  const [zoom, setZoom] = useState<number>(2.0);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -104,7 +105,12 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
           const attackProg =
             inspectorState === 'attack' ? Math.max(0, Math.sin(frameClock * 0.15)) : 0;
 
-          // Render enemy
+          // Render enemy with high-detail zoom scale
+          ctx.save();
+          ctx.translate(w / 2, h / 2);
+          ctx.scale(zoom, zoom);
+          ctx.translate(-w / 2, -h / 2);
+
           drawEnemyFrame(
             ctx,
             w / 2,
@@ -116,6 +122,7 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
             inspectorState,
             attackProg
           );
+          ctx.restore();
         }
       }
 
@@ -124,7 +131,7 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [activeDir, turntableRunning, inspectorState, selectedEnemy]);
+  }, [activeDir, turntableRunning, inspectorState, selectedEnemy, zoom]);
 
   const handleTestAttack = () => {
     setInspectorState('attack');
@@ -299,6 +306,22 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
                 </button>
               </div>
 
+              {/* Zoom Buttons overlay */}
+              <div className="absolute top-3 right-3 flex items-center gap-1 bg-black/60 backdrop-blur-sm rounded-lg p-1 text-[10px] font-mono text-white/80">
+                {[1.2, 1.6, 2.0, 2.5].map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setZoom(z)}
+                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                      zoom === z ? 'bg-[#E85D2A] text-white font-bold' : 'hover:bg-white/20'
+                    }`}
+                  >
+                    {z}x
+                  </button>
+                ))}
+              </div>
+
               {/* Direction Indicator */}
               <div className="absolute bottom-3 left-3 text-[10px] text-white/70 bg-black/60 px-2 py-0.5 rounded">
                 زاویه دید: {DIRECTIONS[activeDir].labelFa} ({DIRECTIONS[activeDir].code})
@@ -440,7 +463,12 @@ function MiniEnemyCanvas({ enemy }: { enemy: EnemyDefinition }) {
 
     ctx.fillStyle = '#181C26';
     ctx.fillRect(0, 0, 64, 64);
+    ctx.save();
+    ctx.translate(32, 32);
+    ctx.scale(1.15, 1.15);
+    ctx.translate(-32, -32);
     drawEnemyFrame(ctx, 32, 32, enemy, 2, 0, 0, 'idle');
+    ctx.restore();
   }, [enemy]);
 
   return <canvas ref={canvasRef} className="w-16 h-16 block" />;
