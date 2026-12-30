@@ -44,6 +44,21 @@ import {
   resolveMapCollisions,
 } from '../engine/mapRenderer';
 import { drawCharacterFrame } from '../engine/renderer';
+import {
+  EnemySpellStyle,
+  VfxParticle,
+  drawStyledEnemyProjectile,
+  drawVfxParticles,
+  resolveEnemyProjectileStyle,
+  spawnBossChannelingVfx,
+  spawnBossImpactVfx,
+  spawnEnemyCastVfx,
+  spawnEnemyProjTrailVfx,
+  spawnImpactVfx,
+  spawnPlayerMuzzleVfx,
+  spawnPlayerTrailVfx,
+  updateVfxParticles,
+} from '../engine/vfxSystem';
 import { AnimationState, CharacterConfig, ShotStyle } from '../types/character';
 import { EnemyDefinition } from '../types/enemy';
 import { ArenaMapDefinition, MapWeatherKind } from '../types/map';
@@ -75,18 +90,8 @@ interface Bullet {
   life: number;
   style: ShotStyle;
   age: number;
+  trailTimer?: number;
   waveSign?: number;
-}
-
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  color: string;
-  life: number;
-  maxLife: number;
 }
 
 interface Target {
@@ -138,7 +143,8 @@ interface EnemyProjectile {
   radius: number;
   life: number;
   damage: number;
-  style: 'bullet' | 'laser' | 'missile' | 'acid' | 'fire' | 'magic';
+  trailTimer?: number;
+  style: EnemySpellStyle;
 }
 
 interface FloatingText {
@@ -262,7 +268,7 @@ export function PlayableArena({
     touchAimAngle: number;
     touchFiring: boolean;
     bullets: Bullet[];
-    particles: Particle[];
+    particles: VfxParticle[];
     targets: Target[];
     hazards: Hazard[];
     enemies: ActiveEnemy[];
@@ -359,21 +365,8 @@ export function PlayableArena({
 
     s.enemies.push(newEnemy);
 
-    // Spawn puff
-    for (let i = 0; i < 8; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 40 + Math.random() * 60;
-      s.particles.push({
-        x: spawnX,
-        y: spawnY,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        r: 3 + Math.random() * 2,
-        color: def.energyColor,
-        life: 0.4,
-        maxLife: 0.4,
-      });
-    }
+    // Summon ring + sparkling magic burst
+    spawnImpactVfx(s.particles, spawnX, spawnY, def.energyColor, def.accentColor, false, true);
   };
 
   // Check incoming initial enemy prop
@@ -503,21 +496,8 @@ export function PlayableArena({
       s.stateTimer = ANIMATION_MAP.hit.frameCount / ANIMATION_MAP.hit.defaultFps;
       playHitSfx(mutedRef.current);
     }
-    // Red spark burst
-    for (let i = 0; i < 8; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 110;
-      s.particles.push({
-        x: s.px,
-        y: s.py,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        r: 3 + Math.random() * 3,
-        color: i % 2 === 0 ? '#FF6B6B' : '#FFE066',
-        life: 0.35,
-        maxLife: 0.35,
-      });
-    }
+    // Impact shockwave & hit sparks
+    spawnImpactVfx(s.particles, s.px, s.py, '#FF5C72', '#FFE066', s.hp <= 0, false);
   };
 
   const triggerDeath = () => {
@@ -631,6 +611,7 @@ export function PlayableArena({
       pushBullet(angle, 580);
     }
 
+    spawnPlayerMuzzleVfx(s.particles, bx, by, angle, shotStyle, col);
     playShootSfx(mutedRef.current, shotStyle);
 
     if (s.ammo === 0) {
@@ -1127,6 +1108,9 @@ export function PlayableArena({
           en.stateTimer = 0.5;
           en.attackCooldown = Math.max(1.0, en.def.attackCooldown);
 
+          const spellStyle = resolveEnemyProjectileStyle(en.def.category, en.def.attackType);
+          spawnEnemyCastVfx(s.particles, en.x, en.y, targetAngle, en.def, spellStyle, isMelee);
+
           if (isMelee) {
             // Melee swipe / dash
             if (dist < en.def.size + 32 && s.hitInvuln <= 0) {
@@ -1135,7 +1119,7 @@ export function PlayableArena({
             }
           } else {
             // Ranged projectile
-            const projSpeed = 320;
+            const projSpeed = spellStyle === 'laser' ? 390 : spellStyle === 'missile' ? 280 : 320;
             const isSpread =
               en.def.attackType.includes('triple') ||
               en.def.attackType.includes('barrage') ||
@@ -1151,15 +1135,11 @@ export function PlayableArena({
                 vx: Math.cos(fireAngle) * projSpeed,
                 vy: Math.sin(fireAngle) * projSpeed,
                 color: en.def.energyColor,
-                radius: en.def.attackType.includes('boulder') ? 8 : 5,
+                radius: en.def.attackType.includes('boulder') ? 8 : spellStyle === 'magic' ? 6.5 : 5.5,
                 life: 2.2,
                 damage: en.def.damage,
-                style:
-                  en.def.category === 'plague_mutant'
-                    ? 'acid'
-                    : en.def.category === 'ancient_mystic'
-                      ? 'magic'
-                      : 'bullet',
+                trailTimer: 0,
+                style: spellStyle,
               });
             }
           }
@@ -1177,6 +1157,12 @@ export function PlayableArena({
       const impactAudioFired = new Set<number>();
       s.telegraphedZones = s.telegraphedZones.filter((z) => {
         z.elapsed += dt;
+        if (z.phase === 'warning') {
+          const caster = s.enemies.find((e) => e.id === z.bossId);
+          if (caster) {
+            spawnBossChannelingVfx(s.particles, caster.x, caster.y, z);
+          }
+        }
         if (z.phase === 'warning' && z.elapsed >= z.warningTime) {
           z.phase = 'impact';
           s.shake = Math.max(s.shake, 9);
@@ -1184,39 +1170,8 @@ export function PlayableArena({
             impactAudioFired.add(z.bossId);
             playBossImpactSfx(mutedRef.current);
           }
-          // Heavy elemental impact particles
-          const count = z.shape === 'beam' ? 12 : 16;
-          for (let i = 0; i < count; i++) {
-            let px = z.x;
-            let py = z.y;
-            if (z.shape === 'beam') {
-              const along = Math.random() * z.length;
-              px = z.x + Math.cos(z.angle) * along;
-              py = z.y + Math.sin(z.angle) * along;
-            } else if (z.shape === 'cone') {
-              const rr = Math.random() * z.radius;
-              const aa = z.angle + (Math.random() - 0.5) * 2 * z.halfAngle;
-              px = z.x + Math.cos(aa) * rr;
-              py = z.y + Math.sin(aa) * rr;
-            } else {
-              const rr = Math.random() * z.radius;
-              const aa = Math.random() * Math.PI * 2;
-              px = z.x + Math.cos(aa) * rr;
-              py = z.y + Math.sin(aa) * rr;
-            }
-            const a = Math.random() * Math.PI * 2;
-            const spd = 70 + Math.random() * 140;
-            s.particles.push({
-              x: px,
-              y: py,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd,
-              r: 3.5 + Math.random() * 3.5,
-              color: i % 2 === 0 ? z.blastColor : z.warningColor,
-              life: 0.48,
-              maxLife: 0.48,
-            });
-          }
+          // Heavy elemental impact shockwaves, stars, runes & embers
+          spawnBossImpactVfx(s.particles, z);
         }
 
         // Exact pixel-matched heavy hit detection during impact window
@@ -1248,6 +1203,11 @@ export function PlayableArena({
         ep.x += ep.vx * dt;
         ep.y += ep.vy * dt;
         ep.life -= dt;
+        ep.trailTimer = (ep.trailTimer ?? 0) + dt;
+        if (ep.trailTimer >= 0.032) {
+          ep.trailTimer = 0;
+          spawnEnemyProjTrailVfx(s.particles, ep.x, ep.y, ep.vx, ep.vy, ep.color, ep.style);
+        }
 
         if (
           ep.life <= 0 ||
@@ -1265,6 +1225,7 @@ export function PlayableArena({
           s.state !== 'death' &&
           s.hitInvuln <= 0
         ) {
+          spawnImpactVfx(s.particles, ep.x, ep.y, ep.color, '#FFFFFF', false, ep.style === 'magic');
           triggerHit(ep.damage);
           return false;
         }
@@ -1287,6 +1248,11 @@ export function PlayableArena({
           b.y += b.vy * dt;
         }
         b.life -= dt;
+        b.trailTimer = (b.trailTimer ?? 0) + dt;
+        if (b.trailTimer >= 0.025) {
+          b.trailTimer = 0;
+          spawnPlayerTrailVfx(s.particles, b.x, b.y, b.vx, b.vy, b.style, b.color);
+        }
         if (
           b.life <= 0 ||
           b.x < 16 ||
@@ -1309,21 +1275,13 @@ export function PlayableArena({
             en.state = 'hit';
             en.stateTimer = 0.22;
 
-            // Particles
-            for (let i = 0; i < 6; i++) {
-              const a = Math.random() * Math.PI * 2;
-              const spd = 60 + Math.random() * 110;
-              s.particles.push({
-                x: b.x,
-                y: b.y,
-                vx: Math.cos(a) * spd,
-                vy: Math.sin(a) * spd,
-                r: 2.5 + Math.random() * 2.5,
-                color: en.def.energyColor,
-                life: 0.35,
-                maxLife: 0.35,
-              });
-            }
+            // Magical impact burst
+            const isMagicShot =
+              b.style === 'star_nova' ||
+              b.style === 'homing_spark' ||
+              b.style === 'crescent_slash' ||
+              b.style === 'piercing_beam';
+            spawnImpactVfx(s.particles, b.x, b.y, b.color, en.def.energyColor, false, isMagicShot);
 
             // Damage floating text
             s.floatingTexts.push({
@@ -1361,21 +1319,8 @@ export function PlayableArena({
                 maxLife: 0.9,
               });
 
-              // Death particles
-              for (let i = 0; i < 14; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const spd = 90 + Math.random() * 150;
-                s.particles.push({
-                  x: en.x,
-                  y: en.y,
-                  vx: Math.cos(a) * spd,
-                  vy: Math.sin(a) * spd,
-                  r: 3 + Math.random() * 4,
-                  color: i % 2 === 0 ? en.def.bodyColor : en.def.energyColor,
-                  life: 0.5,
-                  maxLife: 0.5,
-                });
-              }
+              // Grand kill shockwave & celebratory burst
+              spawnImpactVfx(s.particles, en.x, en.y, en.def.energyColor, '#FFD166', true, true);
 
               playTargetBreakSfx(mutedRef.current);
             }
@@ -1389,20 +1334,15 @@ export function PlayableArena({
           if (tg.hp > 0 && Math.hypot(b.x - tg.x, b.y - tg.y) < hitRadius) {
             tg.hp -= 1;
             tg.flash = 1.0;
-            for (let i = 0; i < 6; i++) {
-              const a = Math.random() * Math.PI * 2;
-              const spd = 55 + Math.random() * 100;
-              s.particles.push({
-                x: b.x,
-                y: b.y,
-                vx: Math.cos(a) * spd,
-                vy: Math.sin(a) * spd,
-                r: 2.5 + Math.random() * 2.5,
-                color: tg.hp === 0 ? '#FFD166' : b.color,
-                life: 0.3,
-                maxLife: 0.3,
-              });
-            }
+            spawnImpactVfx(
+              s.particles,
+              b.x,
+              b.y,
+              tg.hp === 0 ? '#FFD166' : b.color,
+              '#FFFFFF',
+              tg.hp === 0,
+              true
+            );
             if (tg.hp <= 0) {
               s.score += 100;
               tg.respawnTimer = 3.2;
@@ -1414,15 +1354,8 @@ export function PlayableArena({
         return true;
       });
 
-      // Update particles
-      s.particles = s.particles.filter((pt) => {
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.vx *= 0.92;
-        pt.vy *= 0.92;
-        pt.life -= dt;
-        return pt.life > 0;
-      });
+      // Update magical VFX particles
+      s.particles = updateVfxParticles(s.particles, dt);
 
       // ---------------- RENDER SCENE ----------------
       const canvas = canvasRef.current;
@@ -1615,19 +1548,9 @@ export function PlayableArena({
             }
           }
 
-          // Enemy Projectiles
+          // Enemy Spells & Projectiles
           for (const ep of s.enemyProjectiles) {
-            ctx.save();
-            ctx.fillStyle = ep.color;
-            ctx.shadowColor = ep.color;
-            ctx.shadowBlur = 6;
-            ctx.beginPath();
-            ctx.arc(ep.x, ep.y, ep.radius, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-            ctx.restore();
+            drawStyledEnemyProjectile(ctx, ep, nowSec);
           }
 
           // Character
@@ -1662,11 +1585,20 @@ export function PlayableArena({
             ctx.restore();
           }
 
-          // Weapon-specific Projectiles
+          // Weapon-specific Projectiles (with luminous aura halo)
           for (const b of s.bullets) {
             ctx.save();
             ctx.translate(b.x, b.y);
             ctx.rotate(Math.atan2(b.vy, b.vx));
+
+            const aura = ctx.createRadialGradient(0, 0, 1, 0, 0, 18);
+            aura.addColorStop(0, `${b.color}CC`);
+            aura.addColorStop(0.5, `${b.color}44`);
+            aura.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(0, 0, 18, 0, Math.PI * 2);
+            ctx.fill();
 
             if (b.style === 'star_nova' || b.style === 'shuriken_spin') {
               ctx.rotate(b.age * 14);
@@ -1765,16 +1697,8 @@ export function PlayableArena({
             ctx.restore();
           }
 
-          // Particles
-          for (const pt of s.particles) {
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-            ctx.fillStyle = pt.color;
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
+          // Magical Particles, Shockwaves, Runes & Sparks
+          drawVfxParticles(ctx, s.particles);
 
           // Floating combat numbers
           s.floatingTexts = s.floatingTexts.filter((ft) => {

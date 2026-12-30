@@ -97,7 +97,7 @@ const FIRE_SOLAR: Seed[] = [
     'آتش مذاب',
     'نفس گدازه‌ای',
     'نگهبان باستانی دهانه آتشفشان سرخ که با نفس طلایی‌اش سنگ را ذوب می‌کند.',
-    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'curved_royal', tailStyle: 'flame_plume', auraExtra: 'none', primaryColor: '#E64935', secondaryColor: '#FFD166', trimColor: '#FFB703', glowColor: '#FFE066', wingSpan: 1.48, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'curved_royal', tailStyle: 'flame_plume', auraExtra: 'none', primaryColor: '#E64935', secondaryColor: '#FFD166', trimColor: '#FFB703', glowColor: '#FFE066', wingSpan: 1.48, mane: true, fissureGlow: true },
     440, 28, 72, 34,
   ],
   [
@@ -106,7 +106,7 @@ const FIRE_SOLAR: Seed[] = [
     'پلاسمای خورشید',
     'حلقه خورشیدی',
     'زاده قلب یک ستاره جوان با تاجی از شعله‌های طلایی و بال‌های پرمانند درخشان.',
-    { archetype: 'fairy_mystic', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#FF8C1A', secondaryColor: '#FFF3B0', trimColor: '#FFD166', glowColor: '#FFF07C', wingSpan: 1.56, crowned: true },
+    { archetype: 'fairy_mystic', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#FF8C1A', secondaryColor: '#FFF3B0', trimColor: '#FFD166', glowColor: '#FFF07C', wingSpan: 1.56, crowned: true, clawOrbs: true, foreheadRune: true },
     480, 32, 78, 36,
   ],
   [
@@ -115,7 +115,7 @@ const FIRE_SOLAR: Seed[] = [
     'سنگ مذاب',
     'باران آتشفشان',
     'زره‌پوش‌شده با تخته‌سنگ‌های ابسیدین براق و شکاف‌های درخشان گدازه.',
-    { archetype: 'tank_brute', wingStyle: 'crystal', hornStyle: 'double_ram', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#5B4657', secondaryColor: '#FF6B35', trimColor: '#FF9F1C', glowColor: '#FFD166', wingSpan: 1.32 },
+    { archetype: 'tank_brute', wingStyle: 'crystal', hornStyle: 'double_ram', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#5B4657', secondaryColor: '#FF6B35', trimColor: '#FF9F1C', glowColor: '#FFD166', wingSpan: 1.32, fissureGlow: true },
     580, 34, 62, 38,
   ],
   [
@@ -133,7 +133,7 @@ const FIRE_SOLAR: Seed[] = [
     'بخار و آتش',
     'انفجار کوره برنجی',
     'اژدهای فانتزی با بال‌های برنجی پرچ‌کاری‌شده و قلب بخار سوزان.',
-    { archetype: 'tank_brute', wingStyle: 'holo_mech', hornStyle: 'curved_royal', tailStyle: 'jet_thruster', auraExtra: 'gears', primaryColor: '#C86D3B', secondaryColor: '#F7D08A', trimColor: '#FFD166', glowColor: '#FF9F1C', wingSpan: 1.4, twinCannon: true },
+    { archetype: 'tank_brute', wingStyle: 'holo_mech', hornStyle: 'curved_royal', tailStyle: 'jet_thruster', auraExtra: 'gears', primaryColor: '#C86D3B', secondaryColor: '#F7D08A', trimColor: '#FFD166', glowColor: '#FF9F1C', wingSpan: 1.4, twinCannon: true, fuelCells: true, fissureGlow: true },
     520, 31, 68, 36,
   ],
   [
@@ -151,7 +151,7 @@ const FIRE_SOLAR: Seed[] = [
     'شعله مرجانی',
     'ابر ستارگان سرخ',
     'نور صورتی-نارنجی‌اش آسمان شب را مثل غروب‌های رویایی روشن می‌کند.',
-    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'crescent_moon', tailStyle: 'stinger_star', auraExtra: 'moons', primaryColor: '#FF6B8A', secondaryColor: '#FFE599', trimColor: '#FFD166', glowColor: '#FFF07C', wingSpan: 1.54 },
+    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'crescent_moon', tailStyle: 'stinger_star', auraExtra: 'moons', primaryColor: '#FF6B8A', secondaryColor: '#FFE599', trimColor: '#FFD166', glowColor: '#FFF07C', wingSpan: 1.54, clawOrbs: true },
     460, 29, 86, 33,
   ],
   [
@@ -160,7 +160,7 @@ const FIRE_SOLAR: Seed[] = [
     'آتش بلورین',
     'پرتو یاقوت مذاب',
     'پولک‌هایش از یاقوت‌های سرخ آبدیده در آتش هزارساله شکل گرفته‌اند.',
-    { archetype: 'classic_winged', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#D63858', secondaryColor: '#FF9EBB', trimColor: '#FFE066', glowColor: '#FFD6E0', wingSpan: 1.48, crowned: true },
+    { archetype: 'classic_winged', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#D63858', secondaryColor: '#FF9EBB', trimColor: '#FFE066', glowColor: '#FFD6E0', wingSpan: 1.48, crowned: true, fissureGlow: true },
     540, 35, 74, 37,
   ],
   [
@@ -169,7 +169,7 @@ const FIRE_SOLAR: Seed[] = [
     'نفس اژدها',
     'چرخ آتشین شرقی',
     'ماراژدهای بلند و برازنده با سبیل‌های طلایی مواج و مروارید خورشیدی.',
-    { archetype: 'eastern_lung', wingStyle: 'cloud', hornStyle: 'antler_branch', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#E63946', secondaryColor: '#FFD166', trimColor: '#FFF3B0', glowColor: '#FFE066', wingSpan: 1.38, whiskers: true, mane: true },
+    { archetype: 'eastern_lung', wingStyle: 'cloud', hornStyle: 'antler_branch', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#E63946', secondaryColor: '#FFD166', trimColor: '#FFF3B0', glowColor: '#FFE066', wingSpan: 1.38, whiskers: true, mane: true, clawOrbs: true },
     490, 33, 84, 36,
   ],
   [
@@ -178,7 +178,7 @@ const FIRE_SOLAR: Seed[] = [
     'خورشید مطلق',
     'فوران سوپرنوا',
     'پادشاه افسانه‌ای اژدهایان خورشید با چرخ نورانی پشت سر و تاج امپراتوری.',
-    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'flame_plume', auraExtra: 'double_astrolabe', primaryColor: '#FF5400', secondaryColor: '#FFF3B0', trimColor: '#FFD166', glowColor: '#FFFFFF', wingSpan: 1.66, crowned: true, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'flame_plume', auraExtra: 'double_astrolabe', primaryColor: '#FF5400', secondaryColor: '#FFF3B0', trimColor: '#FFD166', glowColor: '#FFFFFF', wingSpan: 1.66, crowned: true, mane: true, clawOrbs: true, foreheadRune: true, fissureGlow: true },
     680, 42, 76, 42,
   ],
 ];
@@ -190,7 +190,7 @@ const FROST_CRYSTAL: Seed[] = [
     'سرمای مطلق',
     'نفس بوران یخی',
     'نگهبان قله‌های برفی ابدی با شاخ‌های شفاف بلورین و نفس منجمدکننده.',
-    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'snowflakes', primaryColor: '#38BDF8', secondaryColor: '#E0F7FF', trimColor: '#BAE6FD', glowColor: '#FFFFFF', wingSpan: 1.48 },
+    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'snowflakes', primaryColor: '#38BDF8', secondaryColor: '#E0F7FF', trimColor: '#BAE6FD', glowColor: '#FFFFFF', wingSpan: 1.48, foreheadRune: true },
     450, 27, 74, 34,
   ],
   [
@@ -199,7 +199,7 @@ const FROST_CRYSTAL: Seed[] = [
     'منشور الماس',
     'باران الماس تیز',
     'بال‌های شیشه‌ای رنگین‌تاب او نور خورشید را به صدها رنگین‌کمان می‌شکند.',
-    { archetype: 'fairy_mystic', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#60A5FA', secondaryColor: '#F0F9FF', trimColor: '#C4B5FD', glowColor: '#E0F7FF', wingSpan: 1.58, crowned: true },
+    { archetype: 'fairy_mystic', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#60A5FA', secondaryColor: '#F0F9FF', trimColor: '#C4B5FD', glowColor: '#E0F7FF', wingSpan: 1.58, crowned: true, foreheadRune: true },
     490, 31, 80, 36,
   ],
   [
@@ -244,7 +244,7 @@ const FROST_CRYSTAL: Seed[] = [
     'نور قطبی',
     'باران ستاره یخی',
     'اژدهای فانتزی بانمک و باشکوه با هاله‌ای از برف‌دانه‌های طلایی.',
-    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'snowflakes', primaryColor: '#7DD3FC', secondaryColor: '#FFFFFF', trimColor: '#FFE066', glowColor: '#FFF9DB', wingSpan: 1.56, crowned: true },
+    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'snowflakes', primaryColor: '#7DD3FC', secondaryColor: '#FFFFFF', trimColor: '#FFE066', glowColor: '#FFF9DB', wingSpan: 1.56, crowned: true, clawOrbs: true },
     460, 29, 85, 34,
   ],
   [
@@ -253,7 +253,7 @@ const FROST_CRYSTAL: Seed[] = [
     'قندیل مرگبار',
     'انفجار خارهای یخی',
     'پشتش پوشیده از منشورهای تیز یخی است که همچون تاج الماس می‌درخشند.',
-    { archetype: 'tank_brute', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#0284C7', secondaryColor: '#BAE6FD', trimColor: '#FFFFFF', glowColor: '#67E8F9', wingSpan: 1.38 },
+    { archetype: 'tank_brute', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'crystal_spike', auraExtra: 'floating_crystals', primaryColor: '#0284C7', secondaryColor: '#BAE6FD', trimColor: '#FFFFFF', glowColor: '#67E8F9', wingSpan: 1.38, fissureGlow: true, foreheadRune: true },
     560, 36, 66, 37,
   ],
   [
@@ -271,7 +271,7 @@ const FROST_CRYSTAL: Seed[] = [
     'زمستان جاوید',
     'تندباد تاج الماس',
     'حاکم اعظم سرزمین‌های بلورین با هاله برفی دوتایی و بال‌های باشکوه.',
-    { archetype: 'classic_winged', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'fan_blossom', auraExtra: 'double_astrolabe', primaryColor: '#2563EB', secondaryColor: '#E0F7FF', trimColor: '#FFD166', glowColor: '#7CE7FF', wingSpan: 1.66, crowned: true, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'crystal', hornStyle: 'crystal_crown', tailStyle: 'fan_blossom', auraExtra: 'double_astrolabe', primaryColor: '#2563EB', secondaryColor: '#E0F7FF', trimColor: '#FFD166', glowColor: '#7CE7FF', wingSpan: 1.66, crowned: true, mane: true, clawOrbs: true, foreheadRune: true },
     690, 41, 75, 42,
   ],
 ];
@@ -283,7 +283,7 @@ const NATURE_STORM: Seed[] = [
     'جادوی جنگل',
     'گردباد برگ‌های تیز',
     'اژدهای مهربان و قدرتمند جنگل با شاخ‌های گوزنی پر از برگ و گل.',
-    { archetype: 'classic_winged', wingStyle: 'butterfly', hornStyle: 'antler_branch', tailStyle: 'fan_blossom', auraExtra: 'blossoms', primaryColor: '#2ECC71', secondaryColor: '#D9F99D', trimColor: '#FFD166', glowColor: '#A3E635', wingSpan: 1.52 },
+    { archetype: 'classic_winged', wingStyle: 'butterfly', hornStyle: 'antler_branch', tailStyle: 'fan_blossom', auraExtra: 'blossoms', primaryColor: '#2ECC71', secondaryColor: '#D9F99D', trimColor: '#FFD166', glowColor: '#A3E635', wingSpan: 1.52, foreheadRune: true },
     460, 28, 76, 34,
   ],
   [
@@ -301,7 +301,7 @@ const NATURE_STORM: Seed[] = [
     'برق آسمانی',
     'صاعقه زنجیره‌ای',
     'شاخ‌های زیگزاگی طلایی‌اش ابرهای بارانی را در یک چشم بر هم زدن می‌شکافند.',
-    { archetype: 'wyvern_sleek', wingStyle: 'blade', hornStyle: 'lightning_zigzag', tailStyle: 'stinger_star', auraExtra: 'lightning_ring', primaryColor: '#4F46E5', secondaryColor: '#FEF08A', trimColor: '#FFD166', glowColor: '#FFE066', wingSpan: 1.56 },
+    { archetype: 'wyvern_sleek', wingStyle: 'blade', hornStyle: 'lightning_zigzag', tailStyle: 'stinger_star', auraExtra: 'lightning_ring', primaryColor: '#4F46E5', secondaryColor: '#FEF08A', trimColor: '#FFD166', glowColor: '#FFE066', wingSpan: 1.56, fissureGlow: true, foreheadRune: true },
     470, 34, 92, 34,
   ],
   [
@@ -310,7 +310,7 @@ const NATURE_STORM: Seed[] = [
     'زمرد زنده',
     'موج جادویی زمرد',
     'ماراژدهای افسانه‌ای معابد کوهستان با فلس‌های یشمی و جواهرات طلایی.',
-    { archetype: 'eastern_lung', wingStyle: 'feathered', hornStyle: 'curved_royal', tailStyle: 'flame_plume', auraExtra: 'floating_crystals', primaryColor: '#10B981', secondaryColor: '#FEF3C7', trimColor: '#FFD166', glowColor: '#6EE7B7', wingSpan: 1.4, whiskers: true, crowned: true },
+    { archetype: 'eastern_lung', wingStyle: 'feathered', hornStyle: 'curved_royal', tailStyle: 'flame_plume', auraExtra: 'floating_crystals', primaryColor: '#10B981', secondaryColor: '#FEF3C7', trimColor: '#FFD166', glowColor: '#6EE7B7', wingSpan: 1.4, whiskers: true, crowned: true, fissureGlow: true },
     510, 31, 80, 36,
   ],
   [
@@ -346,7 +346,7 @@ const NATURE_STORM: Seed[] = [
     'ریشه کهن',
     'تکانه‌زمین ریشه‌ای',
     'پیکرش از چوب باستانی و خزه سبز ساخته شده و قلبش یک زمرد تپنده است.',
-    { archetype: 'tank_brute', wingStyle: 'bat', hornStyle: 'antler_branch', tailStyle: 'fan_blossom', auraExtra: 'floating_crystals', primaryColor: '#5C8D47', secondaryColor: '#C29B61', trimColor: '#84CC16', glowColor: '#BEF264', wingSpan: 1.38 },
+    { archetype: 'tank_brute', wingStyle: 'bat', hornStyle: 'antler_branch', tailStyle: 'fan_blossom', auraExtra: 'floating_crystals', primaryColor: '#5C8D47', secondaryColor: '#C29B61', trimColor: '#84CC16', glowColor: '#BEF264', wingSpan: 1.38, fissureGlow: true },
     590, 34, 60, 39,
   ],
   [
@@ -364,7 +364,7 @@ const NATURE_STORM: Seed[] = [
     'رعد و بهار',
     'طوفان صاعقه زمردی',
     'نگهبان کبیر آسمان و زمین با تاج زرین، حلقه رعد و بال‌های باشکوه.',
-    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'lightning_zigzag', tailStyle: 'fan_blossom', auraExtra: 'lightning_ring', primaryColor: '#059669', secondaryColor: '#FEF08A', trimColor: '#FFD166', glowColor: '#A3E635', wingSpan: 1.66, crowned: true, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'lightning_zigzag', tailStyle: 'fan_blossom', auraExtra: 'lightning_ring', primaryColor: '#059669', secondaryColor: '#FEF08A', trimColor: '#FFD166', glowColor: '#A3E635', wingSpan: 1.66, crowned: true, mane: true, clawOrbs: true, foreheadRune: true, fissureGlow: true },
     690, 42, 78, 42,
   ],
 ];
@@ -376,7 +376,7 @@ const CYBER_MECHA: Seed[] = [
     'پالس نئون',
     'رگبار لیزر آبی',
     'اژدهای روباتیک آینده با رگه‌های نوری فیروزه‌ای و چشمان هولوگرافیک.',
-    { archetype: 'wyvern_sleek', wingStyle: 'holo_mech', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'mini_drones', primaryColor: '#3B5CCC', secondaryColor: '#7CE7FF', trimColor: '#38BDF8', glowColor: '#47E1FF', wingSpan: 1.54 },
+    { archetype: 'wyvern_sleek', wingStyle: 'holo_mech', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'mini_drones', primaryColor: '#3B5CCC', secondaryColor: '#7CE7FF', trimColor: '#38BDF8', glowColor: '#47E1FF', wingSpan: 1.54, visorJaw: true, fissureGlow: true },
     480, 32, 86, 35,
   ],
   [
@@ -385,7 +385,7 @@ const CYBER_MECHA: Seed[] = [
     'انرژی سفید',
     'پرتو زرین مکا',
     'ساخته‌شده از آلیاژ صدفی سفید و طلایی با بال‌های جنگنده فوق‌سریع.',
-    { archetype: 'classic_winged', wingStyle: 'blade', hornStyle: 'curved_royal', tailStyle: 'jet_thruster', auraExtra: 'solar_wheel', primaryColor: '#E8EFFA', secondaryColor: '#3B82F6', trimColor: '#FFD166', glowColor: '#38BDF8', wingSpan: 1.58, crowned: true, twinCannon: true },
+    { archetype: 'classic_winged', wingStyle: 'blade', hornStyle: 'curved_royal', tailStyle: 'jet_thruster', auraExtra: 'solar_wheel', primaryColor: '#E8EFFA', secondaryColor: '#3B82F6', trimColor: '#FFD166', glowColor: '#38BDF8', wingSpan: 1.58, crowned: true, twinCannon: true, fuelCells: true, visorJaw: true },
     540, 35, 76, 37,
   ],
   [
@@ -394,7 +394,7 @@ const CYBER_MECHA: Seed[] = [
     'رانش پلاسما',
     'شلیک جت‌شهاب',
     'با دو موتور جت توربو روی بال‌هایش، سریع‌تر از صوت پرواز می‌کند.',
-    { archetype: 'wyvern_sleek', wingStyle: 'blade', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'none', primaryColor: '#FF6B35', secondaryColor: '#E2E8F0', trimColor: '#3B4866', glowColor: '#FFE066', wingSpan: 1.58, twinCannon: true },
+    { archetype: 'wyvern_sleek', wingStyle: 'blade', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'none', primaryColor: '#FF6B35', secondaryColor: '#E2E8F0', trimColor: '#3B4866', glowColor: '#FFE066', wingSpan: 1.58, twinCannon: true, fuelCells: true, visorJaw: true, spikedMaceTail: true },
     450, 33, 98, 34,
   ],
   [
@@ -403,7 +403,7 @@ const CYBER_MECHA: Seed[] = [
     'ولتاژ بالا',
     'تخلیه قوس الکتریکی',
     'کویل‌های مسی و حلقه‌های مغناطیسی درخشان پیرامون تنه او می‌چرخند.',
-    { archetype: 'eastern_lung', wingStyle: 'holo_mech', hornStyle: 'lightning_zigzag', tailStyle: 'stinger_star', auraExtra: 'lightning_ring', primaryColor: '#4F46E5', secondaryColor: '#9BF6FF', trimColor: '#F59E0B', glowColor: '#7CE7FF', wingSpan: 1.44, whiskers: true },
+    { archetype: 'eastern_lung', wingStyle: 'holo_mech', hornStyle: 'lightning_zigzag', tailStyle: 'stinger_star', auraExtra: 'lightning_ring', primaryColor: '#4F46E5', secondaryColor: '#9BF6FF', trimColor: '#F59E0B', glowColor: '#7CE7FF', wingSpan: 1.44, whiskers: true, fissureGlow: true, visorJaw: true },
     500, 34, 82, 36,
   ],
   [
@@ -412,7 +412,7 @@ const CYBER_MECHA: Seed[] = [
     'لیزر صورتی',
     'پرتو منشوری سرخابی',
     'بدنه نقره‌ای آینه‌ای‌اش با خطوط لیزر صورتی و چشم‌های تیز می‌درخشد.',
-    { archetype: 'wyvern_sleek', wingStyle: 'holo_mech', hornStyle: 'crystal_crown', tailStyle: 'crescent_blade', auraExtra: 'mini_drones', primaryColor: '#94A3B8', secondaryColor: '#F472B6', trimColor: '#F43F5E', glowColor: '#FF80BF', wingSpan: 1.52 },
+    { archetype: 'wyvern_sleek', wingStyle: 'holo_mech', hornStyle: 'crystal_crown', tailStyle: 'crescent_blade', auraExtra: 'mini_drones', primaryColor: '#94A3B8', secondaryColor: '#F472B6', trimColor: '#F43F5E', glowColor: '#FF80BF', wingSpan: 1.52, visorJaw: true, spikedMaceTail: true },
     470, 35, 92, 34,
   ],
   [
@@ -421,7 +421,7 @@ const CYBER_MECHA: Seed[] = [
     'شکافت انرژی',
     'انفجار راکتور سینه',
     'زره فوق‌سنگین با هسته پلاسمای آبی تپنده در قلب سینه‌اش.',
-    { archetype: 'tank_brute', wingStyle: 'holo_mech', hornStyle: 'double_ram', tailStyle: 'jet_thruster', auraExtra: 'gears', primaryColor: '#475569', secondaryColor: '#38BDF8', trimColor: '#FFB703', glowColor: '#67E8F9', wingSpan: 1.4, twinCannon: true },
+    { archetype: 'tank_brute', wingStyle: 'holo_mech', hornStyle: 'double_ram', tailStyle: 'jet_thruster', auraExtra: 'gears', primaryColor: '#475569', secondaryColor: '#38BDF8', trimColor: '#FFB703', glowColor: '#67E8F9', wingSpan: 1.4, twinCannon: true, fuelCells: true, fissureGlow: true },
     610, 37, 62, 39,
   ],
   [
@@ -430,7 +430,7 @@ const CYBER_MECHA: Seed[] = [
     'هولوگرام',
     'موج سایبری رنگی',
     'موجود تمام‌هولوگرافیک ساخته‌شده از نور لیزر شفاف پاستلی.',
-    { archetype: 'fairy_mystic', wingStyle: 'holo_mech', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#A78BFA', secondaryColor: '#67E8F9', trimColor: '#F472B6', glowColor: '#FFFFFF', wingSpan: 1.56 },
+    { archetype: 'fairy_mystic', wingStyle: 'holo_mech', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#A78BFA', secondaryColor: '#67E8F9', trimColor: '#F472B6', glowColor: '#FFFFFF', wingSpan: 1.56, foreheadRune: true },
     460, 32, 86, 35,
   ],
   [
@@ -439,7 +439,7 @@ const CYBER_MECHA: Seed[] = [
     'ارتش درون‌ها',
     'فرمان حمله پهپادها',
     'در اطراف او همیشه پهپادهای کوچک محافظ به نگهبانی می‌چرخند.',
-    { archetype: 'classic_winged', wingStyle: 'holo_mech', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'mini_drones', primaryColor: '#334155', secondaryColor: '#22D3EE', trimColor: '#10B981', glowColor: '#4ADE80', wingSpan: 1.5 },
+    { archetype: 'classic_winged', wingStyle: 'holo_mech', hornStyle: 'mech_fins', tailStyle: 'jet_thruster', auraExtra: 'mini_drones', primaryColor: '#334155', secondaryColor: '#22D3EE', trimColor: '#10B981', glowColor: '#4ADE80', wingSpan: 1.5, spikedMaceTail: true, visorJaw: true },
     510, 33, 76, 36,
   ],
   [
@@ -448,7 +448,7 @@ const CYBER_MECHA: Seed[] = [
     'چرخ‌دنده طلا',
     'طوفان چرخ‌دنده‌های جادویی',
     'شاهکار فانتزی استیم‌پانک با چرخ‌دنده‌های چرخان طلایی و بال‌های برنجی.',
-    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'curved_royal', tailStyle: 'spade', auraExtra: 'gears', primaryColor: '#B5835A', secondaryColor: '#FFD166', trimColor: '#F59E0B', glowColor: '#7CE7FF', wingSpan: 1.52, crowned: true },
+    { archetype: 'classic_winged', wingStyle: 'bat', hornStyle: 'curved_royal', tailStyle: 'spade', auraExtra: 'gears', primaryColor: '#B5835A', secondaryColor: '#FFD166', trimColor: '#F59E0B', glowColor: '#7CE7FF', wingSpan: 1.52, crowned: true, fuelCells: true },
     540, 34, 72, 37,
   ],
   [
@@ -457,7 +457,7 @@ const CYBER_MECHA: Seed[] = [
     'فراانرژی سایبری',
     'رگبار ۳۶۰ درجه اومگا',
     'بزرگ‌ترین اژدهای سایبری ساخته‌شده در تاریخ با دو توپ پلاسما و بال هولو.',
-    { archetype: 'classic_winged', wingStyle: 'holo_mech', hornStyle: 'halo_spikes', tailStyle: 'jet_thruster', auraExtra: 'double_astrolabe', primaryColor: '#3B5487', secondaryColor: '#38BDF8', trimColor: '#FFD166', glowColor: '#FF5C72', wingSpan: 1.68, crowned: true, twinCannon: true },
+    { archetype: 'classic_winged', wingStyle: 'holo_mech', hornStyle: 'halo_spikes', tailStyle: 'jet_thruster', auraExtra: 'double_astrolabe', primaryColor: '#3B5487', secondaryColor: '#38BDF8', trimColor: '#FFD166', glowColor: '#FF5C72', wingSpan: 1.68, crowned: true, twinCannon: true, fuelCells: true, visorJaw: true, fissureGlow: true, spikedMaceTail: true },
     740, 44, 74, 44,
   ],
 ];
@@ -469,7 +469,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'سحابی بنفش',
     'نفس گرداب ستاره‌ای',
     'در بال‌های شفاف او هزاران ستاره کوچک و سحابی‌های صورتی-بنفش می‌درخشند.',
-    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'crescent_moon', tailStyle: 'stinger_star', auraExtra: 'moons', primaryColor: '#7C3AED', secondaryColor: '#F472B6', trimColor: '#FFD166', glowColor: '#E9D5FF', wingSpan: 1.58, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'crescent_moon', tailStyle: 'stinger_star', auraExtra: 'moons', primaryColor: '#7C3AED', secondaryColor: '#F472B6', trimColor: '#FFD166', glowColor: '#E9D5FF', wingSpan: 1.58, mane: true, fissureGlow: true, foreheadRune: true },
     510, 34, 82, 36,
   ],
   [
@@ -487,7 +487,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'نور رنگین‌کمان',
     'پرتو هفت‌رنگ',
     'اژدهای جادویی شاد و رنگارنگ با بال‌های درخشان منشوری.',
-    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'crystal_crown', tailStyle: 'fan_blossom', auraExtra: 'blossoms', primaryColor: '#F472B6', secondaryColor: '#7CE7FF', trimColor: '#FFE066', glowColor: '#FFFFFF', wingSpan: 1.6, crowned: true },
+    { archetype: 'fairy_mystic', wingStyle: 'butterfly', hornStyle: 'crystal_crown', tailStyle: 'fan_blossom', auraExtra: 'blossoms', primaryColor: '#F472B6', secondaryColor: '#7CE7FF', trimColor: '#FFE066', glowColor: '#FFFFFF', wingSpan: 1.6, crowned: true, clawOrbs: true },
     480, 31, 88, 35,
   ],
   [
@@ -496,7 +496,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'جادوی باستانی',
     'ستاره پنج‌پر آرکین',
     'کتاب‌خوان‌ترین اژدهای اسطوره‌ای با حلقه طلسم زرین و چشم‌های درخشان.',
-    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'spade', auraExtra: 'double_astrolabe', primaryColor: '#5B21B6', secondaryColor: '#C4B5FD', trimColor: '#FFD166', glowColor: '#F0ABFC', wingSpan: 1.54 },
+    { archetype: 'classic_winged', wingStyle: 'feathered', hornStyle: 'halo_spikes', tailStyle: 'spade', auraExtra: 'double_astrolabe', primaryColor: '#5B21B6', secondaryColor: '#C4B5FD', trimColor: '#FFD166', glowColor: '#F0ABFC', wingSpan: 1.54, clawOrbs: true, foreheadRune: true },
     520, 35, 76, 37,
   ],
   [
@@ -505,7 +505,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'زمان کیهانی',
     'توقف و موج زمان',
     'چرخ‌دنده‌های طلایی و هاله اسطرلابی در اطراف او چرخش زمان را کنترل می‌کنند.',
-    { archetype: 'eastern_lung', wingStyle: 'crystal', hornStyle: 'halo_spikes', tailStyle: 'crescent_blade', auraExtra: 'gears', primaryColor: '#4338CA', secondaryColor: '#FDE68A', trimColor: '#FFD166', glowColor: '#93C5FD', wingSpan: 1.48, whiskers: true, crowned: true },
+    { archetype: 'eastern_lung', wingStyle: 'crystal', hornStyle: 'halo_spikes', tailStyle: 'crescent_blade', auraExtra: 'gears', primaryColor: '#4338CA', secondaryColor: '#FDE68A', trimColor: '#FFD166', glowColor: '#93C5FD', wingSpan: 1.48, whiskers: true, crowned: true, foreheadRune: true },
     550, 36, 78, 38,
   ],
   [
@@ -523,7 +523,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'گرانش تاریک',
     'گرداب سیاه‌چاله',
     'حلقه‌های سرخابی و نیلی در اطراف هسته گرانشی‌اش در گردش بی‌وقفه‌اند.',
-    { archetype: 'wyvern_sleek', wingStyle: 'nebula', hornStyle: 'double_ram', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#2E1065', secondaryColor: '#F43F5E', trimColor: '#A855F7', glowColor: '#38BDF8', wingSpan: 1.58 },
+    { archetype: 'wyvern_sleek', wingStyle: 'nebula', hornStyle: 'double_ram', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#2E1065', secondaryColor: '#F43F5E', trimColor: '#A855F7', glowColor: '#38BDF8', wingSpan: 1.58, fissureGlow: true, spikedMaceTail: true },
     560, 38, 80, 38,
   ],
   [
@@ -532,7 +532,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'نور آسمانی',
     'باران شمشیرهای نور',
     'اژدهای نجیب سفید-طلایی با بال‌های تیغه‌ای فرشته‌مانند.',
-    { archetype: 'classic_winged', wingStyle: 'blade', hornStyle: 'curved_royal', tailStyle: 'spade', auraExtra: 'solar_wheel', primaryColor: '#F8FAFC', secondaryColor: '#FFE066', trimColor: '#FFD166', glowColor: '#7CE7FF', wingSpan: 1.62, crowned: true },
+    { archetype: 'classic_winged', wingStyle: 'blade', hornStyle: 'curved_royal', tailStyle: 'spade', auraExtra: 'solar_wheel', primaryColor: '#F8FAFC', secondaryColor: '#FFE066', trimColor: '#FFD166', glowColor: '#7CE7FF', wingSpan: 1.62, crowned: true, clawOrbs: true },
     580, 37, 82, 39,
   ],
   [
@@ -541,7 +541,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'خورشید و ماه',
     'پرتو دوگانه خسوف',
     'ترکیب خارق‌العاده گرمای خورشید و رازآلودگی ماه در یک اژدهای دوگانه.',
-    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'crescent_moon', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#BE123C', secondaryColor: '#312E81', trimColor: '#FFD166', glowColor: '#F472B6', wingSpan: 1.62, crowned: true, mane: true },
+    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'crescent_moon', tailStyle: 'flame_plume', auraExtra: 'solar_wheel', primaryColor: '#BE123C', secondaryColor: '#312E81', trimColor: '#FFD166', glowColor: '#F472B6', wingSpan: 1.62, crowned: true, mane: true, clawOrbs: true, fissureGlow: true },
     610, 40, 80, 40,
   ],
   [
@@ -550,7 +550,7 @@ const COSMIC_MYTHIC: Seed[] = [
     'کهکشان مطلق',
     'پرتو آفرینش و کهکشان',
     'افسانه‌ای‌ترین باس بازی! خدای اژدهایان با هاله اسطرلابی، چهار بال کریستالی و قمرهای چرخان.',
-    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#4C1D95', secondaryColor: '#38BDF8', trimColor: '#FFD166', glowColor: '#F472B6', wingSpan: 1.72, crowned: true, mane: true, whiskers: true, twinCannon: true },
+    { archetype: 'classic_winged', wingStyle: 'nebula', hornStyle: 'halo_spikes', tailStyle: 'stinger_star', auraExtra: 'double_astrolabe', primaryColor: '#4C1D95', secondaryColor: '#38BDF8', trimColor: '#FFD166', glowColor: '#F472B6', wingSpan: 1.72, crowned: true, mane: true, whiskers: true, twinCannon: true, clawOrbs: true, foreheadRune: true, fissureGlow: true },
     850, 48, 78, 46,
   ],
 ];

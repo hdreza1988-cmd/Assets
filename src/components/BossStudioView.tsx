@@ -599,8 +599,8 @@ function MiniBossCanvas({ boss }: { boss: DragonBossDefinition }) {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, size, size);
 
-    // Extra headroom for sweeping dragon wings and tails
-    const fitScale = Math.max(0.42, Math.min(0.68, 21 / Math.max(28, boss.size)));
+    // Extra headroom for sweeping dragon wings, spear halos, and reaching claws
+    const fitScale = Math.max(0.36, Math.min(0.62, 18.5 / Math.max(28, boss.size)));
     ctx.save();
     ctx.translate(size / 2, size / 2);
     ctx.scale(fitScale, fitScale);

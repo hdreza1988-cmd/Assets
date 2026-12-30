@@ -1103,3 +1103,580 @@ export function drawHitBurst(ctx: CanvasRenderingContext2D, rad: number, outline
   ctx.stroke();
   ctx.restore();
 }
+
+/**
+ * Rich fantasy wing pair seen from top-down:
+ * 'feathered' (layered celestial/angelic feathers),
+ * 'bat' (sculpted scalloped dragon/demon membranes),
+ * 'fairy' (iridescent stained-glass double wings with luminous dew spots),
+ * 'runic' (floating carved crystal wing-blades).
+ */
+export function drawFantasyWings(
+  ctx: CanvasRenderingContext2D,
+  d: EnemyDrawCtx,
+  span: number,
+  baseColor: string,
+  tipColor: string,
+  style: 'feathered' | 'bat' | 'fairy' | 'runic' = 'feathered',
+  flapSpeed = 4.6
+) {
+  const flap = Math.sin(d.t * flapSpeed) * (style === 'fairy' ? 0.28 : 0.16);
+  const attachX = -d.rad * 0.14;
+
+  [-1, 1].forEach((side) => {
+    ctx.save();
+    ctx.translate(attachX, side * d.rad * 0.26);
+    ctx.scale(1, side);
+    ctx.rotate(-0.22 + flap);
+
+    if (style === 'feathered') {
+      const featherCount = 4;
+      for (let i = featherCount - 1; i >= 0; i--) {
+        const frac = i / (featherCount - 1);
+        const fLen = span * (0.68 + (1 - frac) * 0.38);
+        const fW = span * (0.24 - frac * 0.04);
+        const ang = -1.25 - frac * 0.52;
+        ctx.save();
+        ctx.rotate(ang);
+        const fg = ctx.createLinearGradient(0, 0, fLen, 0);
+        fg.addColorStop(0, baseColor);
+        fg.addColorStop(0.62, mixHex(baseColor, tipColor, 0.55));
+        fg.addColorStop(1, tipColor);
+        ctx.fillStyle = fg;
+        ctx.strokeStyle = d.outline;
+        ctx.lineWidth = d.ow;
+        ctx.beginPath();
+        ctx.moveTo(0, -fW * 0.32);
+        ctx.quadraticCurveTo(fLen * 0.6, -fW * 0.72, fLen, 0);
+        ctx.quadraticCurveTo(fLen * 0.55, fW * 0.68, 0, fW * 0.32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Delicate golden/white feather rachis highlight
+        ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(fLen * 0.12, 0);
+        ctx.lineTo(fLen * 0.88, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (style === 'bat') {
+      const mg = ctx.createLinearGradient(0, 0, span, -span * 0.5);
+      mg.addColorStop(0, baseColor);
+      mg.addColorStop(0.65, shadeColor(baseColor, -0.18));
+      mg.addColorStop(1, tipColor);
+      ctx.fillStyle = mg;
+      ctx.strokeStyle = d.outline;
+      ctx.lineWidth = d.ow;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(span * 0.28, -span * 0.85, span * 0.06, -span * 1.12);
+      ctx.quadraticCurveTo(-span * 0.24, -span * 0.84, -span * 0.42, -span * 1.02);
+      ctx.quadraticCurveTo(-span * 0.48, -span * 0.68, -span * 0.72, -span * 0.76);
+      ctx.quadraticCurveTo(-span * 0.54, -span * 0.32, -span * 0.18, -span * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Luminous wing ribs
+      ctx.strokeStyle = `${tipColor}CC`;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(span * 0.06, -span * 1.04);
+      ctx.moveTo(-span * 0.04, -span * 0.08);
+      ctx.lineTo(-span * 0.4, -span * 0.96);
+      ctx.moveTo(-span * 0.08, -span * 0.1);
+      ctx.lineTo(-span * 0.68, -span * 0.72);
+      ctx.stroke();
+    } else if (style === 'fairy') {
+      // Forewing + hindwing stained-glass silhouette
+      const wings = [
+        { ang: -1.18, len: span * 1.16, wid: span * 0.52 },
+        { ang: -1.94, len: span * 0.82, wid: span * 0.42 },
+      ];
+      wings.forEach((w, wi) => {
+        ctx.save();
+        ctx.rotate(w.ang);
+        const wg = ctx.createLinearGradient(0, 0, w.len, 0);
+        wg.addColorStop(0, 'rgba(255,255,255,0.88)');
+        wg.addColorStop(0.45, `${baseColor}CC`);
+        wg.addColorStop(1, `${tipColor}99`);
+        ctx.fillStyle = wg;
+        ctx.strokeStyle = d.outline;
+        ctx.lineWidth = d.ow;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(w.len * 0.38, -w.wid * 0.85, w.len * 0.95, -w.wid * 0.7, w.len, 0);
+        ctx.bezierCurveTo(w.len * 0.9, w.wid * 0.6, w.len * 0.32, w.wid * 0.55, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Luminous iridescent spot on wing tip
+        ctx.fillStyle = wi === 0 ? '#FFFFFF' : tipColor;
+        ctx.globalAlpha = 0.82;
+        ctx.beginPath();
+        ctx.ellipse(w.len * 0.7, -w.wid * 0.08, w.len * 0.12, w.wid * 0.16, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        // Delicate filigree veins
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(w.len * 0.12, 0);
+        ctx.quadraticCurveTo(w.len * 0.45, -w.wid * 0.15, w.len * 0.86, 0);
+        ctx.stroke();
+        ctx.restore();
+      });
+    } else {
+      // Floating carved runic crystal wing-blades
+      for (let i = 0; i < 3; i++) {
+        const bx = -span * (0.08 + i * 0.22);
+        const by = -span * (0.48 + (i === 1 ? 0.24 : 0));
+        const bob = Math.sin(d.t * 4.2 + i * 1.3) * 2.2;
+        drawCrystalShard(ctx, bx, by + bob, span * (0.58 - i * 0.08), span * 0.12, -1.32 - i * 0.24, i % 2 === 0 ? baseColor : tipColor, d);
+      }
+    }
+
+    ctx.restore();
+  });
+}
+
+/** Sculpted tapering curved fantasy horns (stag, oni, crown, ram) with 0.5px outline */
+export function drawCurvedHorns(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  spreadY: number,
+  len: number,
+  curve: number,
+  baseColor: string,
+  tipColor: string,
+  d: EnemyDrawCtx
+) {
+  [-1, 1].forEach((side) => {
+    ctx.save();
+    ctx.translate(x, side * spreadY);
+    ctx.scale(1, side);
+    const hg = ctx.createLinearGradient(0, 0, len, len * 0.4);
+    hg.addColorStop(0, baseColor);
+    hg.addColorStop(0.65, mixHex(baseColor, tipColor, 0.55));
+    hg.addColorStop(1, tipColor);
+    ctx.fillStyle = hg;
+    ctx.strokeStyle = d.outline;
+    ctx.lineWidth = d.ow;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.18, -len * 0.16);
+    ctx.quadraticCurveTo(len * 0.45, curve - len * 0.18, len, curve * 0.6);
+    ctx.quadraticCurveTo(len * 0.4, curve + len * 0.12, -len * 0.12, len * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle ridge glint
+    ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(0, -len * 0.06);
+    ctx.quadraticCurveTo(len * 0.42, curve - len * 0.08, len * 0.85, curve * 0.52);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+/** Silky animated S-curved spirit tail, ribbon, or flame plume with glowing tip */
+export function drawFlowingRibbon(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  startY: number,
+  len: number,
+  halfW: number,
+  baseColor: string,
+  tipColor: string,
+  d: EnemyDrawCtx,
+  phase = 0
+) {
+  const wave1 = Math.sin(d.t * 4.8 + phase) * halfW * 1.4;
+  const wave2 = Math.cos(d.t * 4.8 + phase * 1.3) * halfW * 1.8;
+  ctx.save();
+  const rg = ctx.createLinearGradient(startX, startY, startX - len, startY);
+  rg.addColorStop(0, baseColor);
+  rg.addColorStop(0.65, mixHex(baseColor, tipColor, 0.6));
+  rg.addColorStop(1, tipColor);
+  ctx.fillStyle = rg;
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(startX, startY - halfW);
+  ctx.bezierCurveTo(
+    startX - len * 0.35,
+    startY - halfW * 0.8 + wave1,
+    startX - len * 0.72,
+    startY - halfW * 0.45 + wave2,
+    startX - len,
+    startY + wave2 * 0.85
+  );
+  ctx.bezierCurveTo(
+    startX - len * 0.72,
+    startY + halfW * 0.45 + wave2,
+    startX - len * 0.35,
+    startY + halfW * 0.8 + wave1,
+    startX,
+    startY + halfW
+  );
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Layered ornate fantasy shoulder pauldron with gilded trim & center jewel */
+export function drawPauldron(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  armorColor: string,
+  trimColor: string,
+  gemColor: string,
+  d: EnemyDrawCtx
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Outer scalloped plate
+  ctx.fillStyle = makeCartoonGrad(ctx, 0, 0, r, armorColor, d.lx, d.ly, 0.48, -0.26);
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.12, r * 0.86, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Gilded rim crest
+  ctx.strokeStyle = trimColor;
+  ctx.lineWidth = Math.max(1.1, r * 0.16);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, -2.2, 2.2);
+  ctx.stroke();
+  // Embedded gem
+  ctx.fillStyle = gemColor;
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  ctx.beginPath();
+  ctx.arc(r * 0.12, 0, r * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  drawSparkle(ctx, r * 0.08, -r * 0.06, r * 0.24, '#FFFFFF', 0.2, 0.9);
+  ctx.restore();
+}
+
+/** Iconic wide crescent samurai/celestial brow crest seen from top-down */
+export function drawCrescentCrest(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  d: EnemyDrawCtx
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = makeCartoonGrad(ctx, 0, 0, r * 1.2, color, d.lx, d.ly, 0.62, -0.18);
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -Math.PI * 0.76, Math.PI * 0.76);
+  ctx.quadraticCurveTo(r * 0.28, 0, Math.cos(-Math.PI * 0.76) * r, Math.sin(-Math.PI * 0.76) * r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  drawSparkle(ctx, r * 0.76, 0, r * 0.26, '#FFFFFF', 0.25, 0.95);
+  ctx.restore();
+}
+
+/** Ornate stylized fantasy weapon silhouette (scythe, runeblade, orb_staff, lantern_staff, bow) */
+export function drawFantasyWeapon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  angle: number,
+  style: 'runeblade' | 'scythe' | 'orb_staff' | 'lantern_staff' | 'bow',
+  bladeColor: string,
+  hiltColor: string,
+  d: EnemyDrawCtx
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+
+  if (style === 'runeblade') {
+    // Ornate hilt & crossguard
+    drawCelBox(ctx, -len * 0.16, -len * 0.06, len * 0.24, len * 0.12, 2, hiltColor, d);
+    drawCelBox(ctx, -len * 0.02, -len * 0.24, len * 0.1, len * 0.48, 2.5, hiltColor, d);
+    drawCrystalShard(ctx, len * 0.04, 0, len * 0.98, len * 0.14, 0, bladeColor, d);
+    drawSparkle(ctx, len * 0.76, -len * 0.02, len * 0.14, '#FFFFFF', 0.2, 0.95);
+  } else if (style === 'scythe') {
+    ctx.strokeStyle = hiltColor;
+    ctx.lineWidth = Math.max(2.4, len * 0.075);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.35, 0);
+    ctx.lineTo(len * 0.78, 0);
+    ctx.stroke();
+    // Sweeping crescent energy scythe blade
+    ctx.fillStyle = makeCartoonGrad(ctx, len * 0.65, -len * 0.25, len * 0.55, bladeColor, d.lx, d.ly, 0.58, -0.2);
+    ctx.strokeStyle = d.outline;
+    ctx.lineWidth = d.ow;
+    ctx.beginPath();
+    ctx.moveTo(len * 0.74, 0);
+    ctx.quadraticCurveTo(len * 0.88, -len * 0.54, len * 0.18, -len * 0.62);
+    ctx.quadraticCurveTo(len * 0.56, -len * 0.32, len * 0.62, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    drawGlowBloom(ctx, len * 0.58, -len * 0.36, len * 0.4, bladeColor, 0.42);
+  } else if (style === 'orb_staff') {
+    ctx.strokeStyle = hiltColor;
+    ctx.lineWidth = Math.max(2.2, len * 0.07);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.25, 0);
+    ctx.lineTo(len * 0.72, 0);
+    ctx.stroke();
+    drawCrescentCrest(ctx, len * 0.72, 0, len * 0.2, hiltColor, d);
+    drawEnergyCore(ctx, len * 0.84, 0, len * 0.16, bladeColor, '#FFFFFF', d);
+  } else if (style === 'lantern_staff') {
+    ctx.strokeStyle = hiltColor;
+    ctx.lineWidth = Math.max(2.1, len * 0.07);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.24, 0);
+    ctx.lineTo(len * 0.86, 0);
+    ctx.quadraticCurveTo(len * 1.0, len * 0.18, len * 0.8, len * 0.34);
+    ctx.stroke();
+    drawGlowBloom(ctx, len * 0.8, len * 0.38, len * 0.42, bladeColor, 0.6);
+    drawCelBox(ctx, len * 0.68, len * 0.24, len * 0.24, len * 0.26, 4, bladeColor, d);
+    drawSparkle(ctx, len * 0.8, len * 0.37, len * 0.14, '#FFFFFF', 0.25, 0.95);
+  } else {
+    // Glowing crescent energy bow
+    ctx.strokeStyle = hiltColor;
+    ctx.lineWidth = Math.max(2.4, len * 0.08);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, len * 0.56, -1.15, 1.15);
+    ctx.stroke();
+    ctx.strokeStyle = `${bladeColor}CC`;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(-1.15) * len * 0.56, Math.sin(-1.15) * len * 0.56);
+    ctx.lineTo(Math.cos(1.15) * len * 0.56, Math.sin(1.15) * len * 0.56);
+    ctx.stroke();
+    drawCrystalShard(ctx, len * 0.12, 0, len * 0.72, len * 0.08, 0, bladeColor, d);
+  }
+
+  ctx.restore();
+}
+
+/** Rich warm-to-cool 3-stop sunset gradient inspired by Behance stylized robot art */
+export function makeSunsetGrad(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  lightHex: string,
+  midHex: string,
+  shadowHex: string,
+  lx: number,
+  ly: number
+): CanvasGradient {
+  const safeR = Math.max(1, r);
+  const hx = x + lx * safeR * 0.45;
+  const hy = y + ly * safeR * 0.45;
+  const g = ctx.createRadialGradient(hx, hy, safeR * 0.05, x, y, safeR * 1.25);
+  g.addColorStop(0, lightHex);
+  g.addColorStop(0.52, midHex);
+  g.addColorStop(1, shadowHex);
+  return g;
+}
+
+/** Circular capsule ear-hub with glossy rim & glowing center (Behance robot motif) */
+export function drawEarHub(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rimColor: string,
+  coreColor: string,
+  d: EnemyDrawCtx
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  drawCelOval(ctx, 0, 0, r, r, rimColor, d, 0, true, 0.56);
+  ctx.fillStyle = coreColor;
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.beginPath();
+  ctx.arc(-r * 0.16, -r * 0.16, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Chunky stylized boxing-glove gauntlet with spherical shoulder & cuff trim */
+export function drawBoxingGlove(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  gx: number,
+  gy: number,
+  r: number,
+  armColor: string,
+  gloveColor: string,
+  jointColor: string,
+  d: EnemyDrawCtx
+) {
+  ctx.save();
+  const ang = Math.atan2(gy - sy, gx - sx);
+  // Arm strut
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = r * 0.62 + d.ow * 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(gx, gy);
+  ctx.stroke();
+  ctx.strokeStyle = armColor;
+  ctx.lineWidth = r * 0.62;
+  ctx.stroke();
+
+  // Spherical shoulder ball-joint
+  drawCelOval(ctx, sx, sy, r * 0.72, r * 0.72, jointColor, d, 0, true, 0.58);
+
+  // Chunky boxing gauntlet + cuff
+  ctx.translate(gx, gy);
+  ctx.rotate(ang);
+  drawCelBox(ctx, -r * 0.95, -r * 0.55, r * 0.52, r * 1.1, 3, shadeColor(gloveColor, -0.25), d);
+  drawCelOval(ctx, 0, 0, r * 0.92, r * 0.8, gloveColor, d, 0, true, 0.55);
+  // Thumb bump
+  drawCelOval(ctx, -r * 0.15, -r * 0.68, r * 0.36, r * 0.28, gloveColor, d, 0, true, 0.52);
+  ctx.restore();
+}
+
+/** Chunky cartoon mechanical pincer-claw or wrench arm */
+export function drawMechanicalClaw(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  angle: number,
+  color: string,
+  d: EnemyDrawCtx,
+  variant: 'pincer' | 'wrench' = 'pincer',
+  openAmt = 0.35
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // Wrist joint & forearm rod
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = len * 0.22 + d.ow * 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-len * 0.35, 0);
+  ctx.lineTo(len * 0.42, 0);
+  ctx.stroke();
+  ctx.strokeStyle = shadeColor(color, -0.15);
+  ctx.lineWidth = len * 0.22;
+  ctx.stroke();
+
+  if (variant === 'wrench') {
+    // Stylized oversized C-wrench head
+    ctx.fillStyle = makeCartoonGrad(ctx, len * 0.72, 0, len * 0.44, color, d.lx, d.ly, 0.58, -0.2);
+    ctx.strokeStyle = d.outline;
+    ctx.lineWidth = d.ow;
+    ctx.beginPath();
+    ctx.arc(len * 0.72, 0, len * 0.38, 0.62, Math.PI * 2 - 0.62);
+    ctx.lineTo(len * 0.68, -len * 0.16);
+    ctx.lineTo(len * 0.68, len * 0.16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Twin curved pincer jaws
+    [-1, 1].forEach((s) => {
+      ctx.save();
+      ctx.translate(len * 0.42, 0);
+      ctx.rotate(s * openAmt);
+      ctx.fillStyle = makeCartoonGrad(ctx, len * 0.32, 0, len * 0.42, color, d.lx, d.ly, 0.58, -0.2);
+      ctx.strokeStyle = d.outline;
+      ctx.lineWidth = d.ow;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * len * 0.08);
+      ctx.quadraticCurveTo(len * 0.44, s * len * 0.36, len * 0.66, 0);
+      ctx.quadraticCurveTo(len * 0.34, s * len * 0.12, 0, s * len * 0.14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+  drawRivet(ctx, len * 0.42, 0, Math.max(1.8, len * 0.14), color, d.outline);
+  ctx.restore();
+}
+
+/** Stylized vertical-slit grill visor or jagged toothy metal jaw plate */
+export function drawGrillVisor(
+  ctx: CanvasRenderingContext2D,
+  frontX: number,
+  w: number,
+  h: number,
+  glowColor: string,
+  d: EnemyDrawCtx,
+  style: 'grill' | 'jagged_jaw' = 'grill'
+) {
+  ctx.save();
+  ctx.fillStyle = '#1E1B3A';
+  ctx.strokeStyle = d.outline;
+  ctx.lineWidth = d.ow;
+  roundRectPath(ctx, frontX - w * 0.5, -h * 0.5, w, h, Math.min(w, h) * 0.42);
+  ctx.fill();
+  ctx.stroke();
+
+  if (style === 'jagged_jaw') {
+    // Jagged metallic teeth inside dark visor mouth (Behance Red Bazooka Bot!)
+    ctx.fillStyle = '#E2E8F0';
+    ctx.beginPath();
+    const teeth = 4;
+    const step = h / teeth;
+    for (let i = 0; i < teeth; i++) {
+      const y0 = -h * 0.5 + i * step;
+      ctx.moveTo(frontX - w * 0.4, y0);
+      ctx.lineTo(frontX + w * 0.35, y0 + step * 0.5);
+      ctx.lineTo(frontX - w * 0.4, y0 + step);
+    }
+    ctx.fill();
+  } else {
+    // Glowing inner visor + vertical grill bars
+    ctx.fillStyle = glowColor;
+    roundRectPath(ctx, frontX - w * 0.34, -h * 0.36, w * 0.68, h * 0.72, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1E1B3A';
+    ctx.lineWidth = Math.max(1.2, h * 0.12);
+    [-h * 0.2, 0, h * 0.2].forEach((by) => {
+      ctx.beginPath();
+      ctx.moveTo(frontX - w * 0.45, by);
+      ctx.lineTo(frontX + w * 0.45, by);
+      ctx.stroke();
+    });
+  }
+  ctx.restore();
+}
+

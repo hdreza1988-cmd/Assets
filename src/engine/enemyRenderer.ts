@@ -54,7 +54,7 @@ function sigilStyleForCategory(category: EnemyDefinition['category']): 'arcane' 
   return 'arcane';
 }
 
-/** Delicate swirling fantasy ambient motes/sparkles around each enemy */
+/** Delicate swirling category-themed fantasy ambient motes around each enemy */
 function drawAmbientFantasyMotes(
   ctx: CanvasRenderingContext2D,
   enemy: EnemyDefinition,
@@ -63,18 +63,35 @@ function drawAmbientFantasyMotes(
 ) {
   const isBoss = enemy.archetype === 'boss';
   const isElite = enemy.archetype === 'elite';
-  const count = isBoss ? 6 : isElite ? 4 : 2;
-  const baseR = rad * (isBoss ? 1.48 : 1.24);
+  const count = isBoss ? 6 : isElite ? 4 : 3;
+  const baseR = rad * (isBoss ? 1.52 : 1.28);
 
   for (let i = 0; i < count; i++) {
-    const a = t * (0.9 + (i % 2) * 0.45) + (i * Math.PI * 2) / count;
-    const wobble = Math.sin(t * 2.4 + i * 1.7) * rad * 0.14;
+    const a = t * (0.85 + (i % 2) * 0.4) + (i * Math.PI * 2) / count;
+    const wobble = Math.sin(t * 2.3 + i * 1.7) * rad * 0.16;
     const mx = Math.cos(a) * (baseR + wobble);
     const my = Math.sin(a) * (baseR + wobble) * 0.92;
-    const pulse = 0.55 + Math.sin(t * 5.2 + i * 2.3) * 0.45;
-    const r = (isBoss ? 4.2 : isElite ? 3.2 : 2.3) * (0.7 + pulse * 0.45);
+    const pulse = 0.55 + Math.sin(t * 4.8 + i * 2.1) * 0.45;
+    const r = (isBoss ? 4.6 : isElite ? 3.5 : 2.5) * (0.72 + pulse * 0.42);
     const col = i % 2 === 0 ? '#FFFFFF' : enemy.energyColor;
-    drawSparkle(ctx, mx, my, r, col, a * 1.5, 0.35 + pulse * 0.55);
+
+    if (enemy.category === 'alien_swarm' || enemy.category === 'plague_mutant') {
+      // Soft glowing fairy pollen / bioluminescent dew orb
+      drawGlowBloom(ctx, mx, my, r * 2.4, enemy.energyColor, 0.34 * pulse);
+      ctx.save();
+      ctx.globalAlpha = 0.5 + pulse * 0.42;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(mx, my, r * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (enemy.category === 'cyber_mech') {
+      // Crisp floating diamond spark
+      drawSparkle(ctx, mx, my, r * 1.05, i % 2 === 0 ? '#FEF08A' : enemy.energyColor, Math.PI / 4 + a * 0.5, 0.42 + pulse * 0.48);
+    } else {
+      // Radiant arcane/astral four-point star sparkle
+      drawSparkle(ctx, mx, my, r * 1.12, col, a * 1.4, 0.38 + pulse * 0.55);
+    }
   }
 }
 

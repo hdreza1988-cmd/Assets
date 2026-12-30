@@ -72,6 +72,12 @@ export interface DragonVisualSpec {
   whiskers?: boolean;
   mane?: boolean;
   twinCannon?: boolean;
+  fissureGlow?: boolean;
+  fuelCells?: boolean;
+  clawOrbs?: boolean;
+  foreheadRune?: boolean;
+  visorJaw?: boolean;
+  spikedMaceTail?: boolean;
 }
 
 export interface DragonBossDefinition extends EnemyDefinition {

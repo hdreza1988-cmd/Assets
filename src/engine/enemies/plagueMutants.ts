@@ -6,15 +6,20 @@ import {
   drawCartoonHand,
   drawCelBox,
   drawCelOval,
+  drawCrescentCrest,
   drawCrystalShard,
+  drawCurvedHorns,
   drawEnergyCore,
+  drawFantasyWeapon,
+  drawFantasyWings,
+  drawFlowingRibbon,
   drawGlowBloom,
   drawHaloRing,
+  drawPauldron,
   drawSparkle,
   drawTopCrown,
   EnemyDrawCtx,
   makeCartoonGrad,
-  roundRectPath,
 } from './shared';
 
 export function drawPlagueMutant(ctx: CanvasRenderingContext2D, shape: EnemyShapeModel, d: EnemyDrawCtx) {
@@ -23,55 +28,46 @@ export function drawPlagueMutant(ctx: CanvasRenderingContext2D, shape: EnemyShap
 
   switch (shape) {
     case 'feral_walker': {
-      drawCartoonFoot(ctx, stride * 5, -rad * 0.42, rad * 0.25, rad * 0.18, '#5E5654', '#A68E74', d);
-      drawCartoonFoot(ctx, -stride * 5, rad * 0.42, rad * 0.25, rad * 0.18, '#5E5654', '#A68E74', d);
+      // Briarwood Imp-Goblin with leafy mossy mane, mischievous fangs & glowing amber eyes
+      drawCartoonFoot(ctx, stride * 5, -rad * 0.42, rad * 0.25, rad * 0.18, '#4D5C4A', '#9AE687', d);
+      drawCartoonFoot(ctx, -stride * 5, rad * 0.42, rad * 0.25, rad * 0.18, '#4D5C4A', '#9AE687', d);
 
       [-rad * 0.56, rad * 0.56].forEach((hy, idx) => {
         const reach = isAttack ? rad * 0.24 : Math.sin(t * 4.5 + idx * 1.5) * rad * 0.1;
-        drawCelBox(ctx, rad * 0.18, hy - rad * 0.16, rad * 0.56 + reach, rad * 0.32, 4.5, '#6E82A1', d);
-        drawCartoonHand(ctx, rad * 0.8 + reach, hy, rad * 0.22, '#8FD474', d, '#FF6B6B');
+        drawCelBox(ctx, rad * 0.18, hy - rad * 0.14, rad * 0.54 + reach, rad * 0.28, 4.5, '#598A5C', d);
+        drawCartoonHand(ctx, rad * 0.78 + reach, hy, rad * 0.2, '#95DB7D', d, '#F59E0B');
       });
 
-      drawCelOval(ctx, -rad * 0.08, 0, rad * 0.66, rad * 0.72, '#6A7FA3', d, 0, true, 0.44);
-      drawCelOval(ctx, rad * 0.08, 0, rad * 0.58, rad * 0.54, '#95DB7D', d, 0, true, 0.52);
-      // Cute hair tuft + tiny bandage patch on forehead!
-      ctx.fillStyle = '#474059';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = ow;
-      ctx.beginPath();
-      ctx.arc(-rad * 0.18, -rad * 0.1, rad * 0.22, 0, Math.PI * 2);
-      ctx.arc(-rad * 0.24, rad * 0.18, rad * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      drawCelBox(ctx, rad * 0.02, -rad * 0.42, rad * 0.28, rad * 0.14, 2, '#FFE8D6', d);
+      drawCelOval(ctx, -rad * 0.08, 0, rad * 0.68, rad * 0.72, '#3D6B4B', d, 0, true, 0.46);
+      // Leafy collar tufts & cute pointed goblin ears
+      drawCurvedHorns(ctx, rad * 0.02, rad * 0.5, rad * 0.56, -rad * 0.12, '#95DB7D', '#FEF08A', d);
+      drawCelOval(ctx, rad * 0.08, 0, rad * 0.56, rad * 0.52, '#86D674', d, 0, true, 0.54);
+      // Tiny glowing berry blossom sprout on head
+      drawCelOval(ctx, -rad * 0.16, -rad * 0.12, rad * 0.16, rad * 0.12, '#F472B6', d, 0.4, false);
 
-      drawCartoonEyes(ctx, rad * 0.38, rad * 0.26, rad * 0.21, '#FDE047', d, {
+      drawCartoonEyes(ctx, rad * 0.38, rad * 0.25, rad * 0.21, '#FDE047', d, {
         mood: 'crazy',
         blush: true,
-        mouth: 'grin',
+        mouth: 'fangs',
       });
       break;
     }
 
     case 'bloated_exploder': {
-      const wobble = 1 + Math.sin(t * 7.5) * 0.08;
+      // Will-o'-Wisp Puffer-Bloom: glowing amber-lime balloon fungus studded with star spores
+      const wobble = 1 + Math.sin(t * 7.5) * 0.07;
       ctx.save();
       ctx.scale(wobble, 2 - wobble);
-      drawHaloRing(ctx, rad * 1.15, 'rgba(190, 242, 100, 0.45)', d, 3, '#ECFFB3');
+      drawHaloRing(ctx, rad * 1.16, 'rgba(190, 242, 100, 0.55)', d, 4, '#ECFFB3');
 
-      [-rad * 0.88, rad * 0.88].forEach((hy) => {
-        drawCartoonHand(ctx, rad * 0.15, hy, rad * 0.18, '#A5CC62', d);
-      });
-      drawCelOval(ctx, 0, 0, rad * 0.92, rad * 0.92, '#BA9146', d, 0, true, 0.5);
-      [
-        { x: -rad * 0.38, y: -rad * 0.38, r: rad * 0.26 },
-        { x: -rad * 0.25, y: rad * 0.4, r: rad * 0.28 },
-        { x: -rad * 0.56, y: rad * 0.02, r: rad * 0.22 },
-      ].forEach((b, i) => {
-        const br = b.r * (1 + Math.sin(t * 9 + i * 2) * 0.12);
-        drawEnergyCore(ctx, b.x, b.y, br, '#BEF264', '#FFFFFF', d);
-      });
-      drawCartoonEyes(ctx, rad * 0.46, rad * 0.32, rad * 0.22, '#ECFFB3', d, {
+      drawCelOval(ctx, 0, 0, rad * 0.9, rad * 0.9, '#9C7B32', d, 0, true, 0.5);
+      // Scalloped luminous petal frill
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI * 2) / 6 + t * 0.5;
+        drawCelOval(ctx, Math.cos(a) * rad * 0.62, Math.sin(a) * rad * 0.62, rad * 0.24, rad * 0.18, '#BEF264', d, a, true, 0.6);
+      }
+      drawEnergyCore(ctx, -rad * 0.26, 0, rad * 0.28, '#ECFFB3', '#FFFFFF', d);
+      drawCartoonEyes(ctx, rad * 0.44, rad * 0.28, rad * 0.21, '#ECFFB3', d, {
         mood: 'crazy',
         blush: true,
         mouth: 'o',
@@ -81,92 +77,61 @@ export function drawPlagueMutant(ctx: CanvasRenderingContext2D, shape: EnemyShap
     }
 
     case 'chain_butcher': {
-      drawCartoonFoot(ctx, stride * 4.5, -rad * 0.52, rad * 0.3, rad * 0.22, '#594232', '#B5835A', d);
-      drawCartoonFoot(ctx, -stride * 4.5, rad * 0.52, rad * 0.3, rad * 0.22, '#594232', '#B5835A', d);
+      // Cursed Lantern-Warden with horned bronze pauldrons, emerald cloak & glowing crescent cleaver
+      drawCapeTail(ctx, d, '#1F6E57', '#FFD166', rad * 1.28, rad * 0.84);
+      drawCartoonFoot(ctx, stride * 4.5, -rad * 0.52, rad * 0.3, rad * 0.22, '#4A3A35', '#D9A066', d);
+      drawCartoonFoot(ctx, -stride * 4.5, rad * 0.52, rad * 0.3, rad * 0.22, '#4A3A35', '#D9A066', d);
 
-      // Gleaming chained meat-hook
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 2.0;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.moveTo(rad * 0.2, -rad * 0.68);
-      ctx.lineTo(rad * (isAttack ? 1.4 : 1.05), -rad * 0.8);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = '#F1F5F9';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.arc(rad * (isAttack ? 1.4 : 1.05), -rad * 0.72, rad * 0.2, -Math.PI * 0.6, Math.PI * 0.9);
-      ctx.stroke();
+      drawPauldron(ctx, -rad * 0.08, -rad * 0.74, rad * 0.36, '#6B523E', '#FFD166', '#6EE7B7', d);
+      drawPauldron(ctx, -rad * 0.08, rad * 0.74, rad * 0.36, '#6B523E', '#FFD166', '#6EE7B7', d);
 
-      // Gleaming ornate butcher cleaver with ruby glint!
-      ctx.save();
-      ctx.translate(rad * 0.38, rad * 0.72);
-      ctx.rotate(isAttack ? 0.5 : -0.15);
-      ctx.fillStyle = makeCartoonGrad(ctx, rad * 0.45, 0, rad * 0.58, '#E2EBF8', d.lx, d.ly, 0.62, -0.18);
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = ow;
-      roundRectPath(ctx, 0, -rad * 0.22, rad * 0.84, rad * 0.46, 5.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F43F5E';
-      ctx.fillRect(rad * 0.08, rad * 0.12, rad * 0.7, rad * 0.09);
-      drawSparkle(ctx, rad * 0.68, -rad * 0.08, 3.6, '#FFFFFF', 0.2);
-      drawCelBox(ctx, -rad * 0.22, -rad * 0.1, rad * 0.28, rad * 0.2, 3, '#B57B4C', d);
-      ctx.restore();
+      drawFantasyWeapon(ctx, rad * 0.22, rad * 0.72, rad * 1.32, isAttack ? 0.52 : -0.15, 'scythe', '#6EE7B7', '#FFD166', d);
+      drawFantasyWeapon(ctx, rad * 0.14, -rad * 0.72, rad * 1.05, 0.15, 'lantern_staff', '#FDE047', '#D9A066', d);
 
-      drawCelOval(ctx, 0, 0, rad * 0.82, rad * 0.84, '#9E5C3D', d, 0, true, 0.44);
-      drawCelBox(ctx, -rad * 0.25, -rad * 0.56, rad * 0.86, rad * 1.12, 9, '#FBF3E4', d);
-      drawCelOval(ctx, rad * 0.08, 0, rad * 0.54, rad * 0.52, '#C95642', d, 0, true, 0.46);
-      drawCelOval(ctx, rad * 0.02, 0, rad * 0.46, rad * 0.44, '#E63946', d, 0, false);
-
-      drawCartoonEyes(ctx, rad * 0.36, rad * 0.24, rad * 0.18, '#FFD166', d, {
+      drawCelOval(ctx, 0, 0, rad * 0.72, rad * 0.74, '#5C4338', d, 0, true, 0.46);
+      drawCurvedHorns(ctx, 0, rad * 0.42, rad * 0.68, -rad * 0.24, '#B5835A', '#FEF08A', d);
+      drawCartoonEyes(ctx, rad * 0.38, rad * 0.25, rad * 0.19, '#6EE7B7', d, {
         mood: 'angry',
+        scleraColor: '#1F1B1D',
         glow: true,
-        mouth: 'stitch',
+        mouth: 'fangs',
       });
       break;
     }
 
     case 'slime_spitter': {
-      const squish = Math.sin(t * 5.6) * 0.08;
-      ctx.save();
-      ctx.scale(1 + squish, 1 - squish);
-      for (let i = 0; i < 5; i++) {
-        const a = t * 1.5 + (i * Math.PI * 2) / 5;
-        drawEnergyCore(ctx, Math.cos(a) * rad * 0.96, Math.sin(a) * rad * 0.96, rad * 0.14, '#ECFFB3', '#FFFFFF', d);
-      }
-
-      drawCelOval(ctx, 0, 0, rad * 0.86, rad * 0.82, '#6EB832', d, 0, true, 0.56);
-      [-rad * 0.52, rad * 0.52].forEach((cy) => {
-        drawCelOval(ctx, rad * 0.32, cy, rad * 0.32, rad * 0.28, '#FFE047', d, 0, true, 0.7);
+      // Alchemical Bubble-Slime Toad with glossy translucent jade-violet sheen & golden crown
+      drawGlowBloom(ctx, 0, 0, rad * 1.15, '#A7F3D0', 0.32);
+      drawCelOval(ctx, 0, 0, rad * 0.86, rad * 0.78, '#10B981', d, 0, true, 0.62);
+      drawCelOval(ctx, -rad * 0.12, 0, rad * 0.62, rad * 0.54, '#6EE7B7', d, 0, true, 0.7);
+      // Floating iridescent bubbles
+      [
+        { x: -rad * 0.55, y: -rad * 0.52, r: rad * 0.16 },
+        { x: -rad * 0.42, y: rad * 0.58, r: rad * 0.14 },
+      ].forEach((b, i) => {
+        drawCelOval(ctx, b.x, b.y + Math.sin(t * 4 + i) * 3, b.r, b.r, '#E0F2FE', d, 0, true, 0.85);
       });
-      drawCartoonEyes(ctx, rad * 0.38, rad * 0.26, rad * 0.23, '#FEF08A', d, {
+      drawTopCrown(ctx, -rad * 0.12, 0, rad * 0.28, '#FFD166', '#F472B6', d);
+      drawCartoonEyes(ctx, rad * 0.42, rad * 0.3, rad * 0.21, '#FEF08A', d, {
         mood: 'happy',
+        blush: true,
         mouth: 'drool',
       });
-      ctx.restore();
       break;
     }
 
     case 'ripper_claw': {
-      drawCapeTail(ctx, d, '#BE123C', '#FFD166', rad * 1.15, rad * 0.68);
+      // Thorn-Shadow Stalker with sweeping jade crystal claws & glowing spine fins
+      drawFlowingRibbon(ctx, -rad * 0.32, 0, rad * 1.32, rad * 0.16, '#3B1E54', '#6EE7B7', d, 0.4);
       [-1, 1].forEach((s) => {
-        const slash = isAttack ? 0.25 : Math.sin(t * 5) * 0.06;
-        ctx.save();
-        ctx.translate(rad * 0.36, s * rad * 0.68);
-        ctx.rotate(s * slash);
-        [-0.22, 0, 0.22].forEach((ca) => {
-          drawCrystalShard(ctx, 0, ca * rad * 0.68, rad * 1.14, rad * 0.11, ca * 0.15, '#F472B6', d);
-        });
-        drawCartoonHand(ctx, 0, 0, rad * 0.24, '#E11D48', d);
-        ctx.restore();
+        drawCrystalShard(ctx, rad * 0.42, s * rad * 0.58, rad * 0.88, rad * 0.16, s * (isAttack ? 0.08 : 0.26), '#34D399', d);
+        drawCartoonHand(ctx, rad * 0.4, s * rad * 0.56, rad * 0.18, '#581C87', d, '#34D399');
       });
-
-      drawCelOval(ctx, 0, 0, rad * 0.76, rad * 0.7, '#5B506B', d, 0, true, 0.45);
-      drawCelOval(ctx, -rad * 0.24, 0, rad * 0.48, rad * 0.3, '#FB7185', d, 0, false);
-      drawCartoonEyes(ctx, rad * 0.44, rad * 0.28, rad * 0.2, '#FF8FA3', d, {
-        mood: 'angry',
+      drawCelOval(ctx, 0, 0, rad * 0.74, rad * 0.68, '#4C1D95', d, 0, true, 0.48);
+      drawCurvedHorns(ctx, rad * 0.06, rad * 0.34, rad * 0.62, -rad * 0.22, '#6EE7B7', '#FFFFFF', d);
+      drawCartoonEyes(ctx, rad * 0.42, rad * 0.24, rad * 0.19, '#34D399', d, {
+        mood: 'focused',
+        scleraColor: '#1C0D2E',
         glow: true,
         mouth: 'fangs',
       });
@@ -174,49 +139,19 @@ export function drawPlagueMutant(ctx: CanvasRenderingContext2D, shape: EnemyShap
     }
 
     case 'zombie_hound': {
-      const wag = Math.sin(t * 14) * rad * 0.22;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = rad * 0.16 + ow * 2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-rad * 0.68, 0);
-      ctx.lineTo(-rad * 1.18, wag);
-      ctx.stroke();
-      ctx.strokeStyle = '#857168';
-      ctx.lineWidth = rad * 0.14;
-      ctx.stroke();
+      // Moss-Spirit Direwolf with glowing bark antlers, leafy mane & spectral tail
+      drawFlowingRibbon(ctx, -rad * 0.42, 0, rad * 1.24, rad * 0.22, '#4ADE80', '#D9F99D', d, 0);
+      drawCartoonFoot(ctx, stride * 5.5, -rad * 0.42, rad * 0.24, rad * 0.16, '#3F6212', '#BEF264', d);
+      drawCartoonFoot(ctx, -stride * 5.5, rad * 0.42, rad * 0.24, rad * 0.16, '#3F6212', '#BEF264', d);
 
-      [-rad * 0.5, rad * 0.5].forEach((py, i) => {
-        const s = stride * 5 * (i === 0 ? 1 : -1);
-        drawCelOval(ctx, rad * 0.42 + s, py, rad * 0.22, rad * 0.14, '#6E5C54', d, 0, false);
-        drawCelOval(ctx, -rad * 0.42 - s, py, rad * 0.22, rad * 0.14, '#6E5C54', d, 0, false);
-      });
-
-      drawCelOval(ctx, -rad * 0.12, 0, rad * 0.76, rad * 0.54, '#7D6A61', d, 0, true, 0.48);
-      // Studded crimson collar with shiny gold bell tag!
-      ctx.fillStyle = '#F43F5E';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = ow;
-      roundRectPath(ctx, rad * 0.2, -rad * 0.48, rad * 0.2, rad * 0.96, 4);
-      ctx.fill();
-      ctx.stroke();
-      drawEnergyCore(ctx, rad * 0.36, -rad * 0.38, rad * 0.11, '#FFD166', '#FFFFFF', d);
-
-      [-rad * 0.48, rad * 0.48].forEach((ey) => {
-        ctx.fillStyle = '#63534C';
-        ctx.strokeStyle = outline;
-        ctx.lineWidth = ow;
-        ctx.beginPath();
-        ctx.moveTo(rad * 0.2, ey * 0.7);
-        ctx.lineTo(-rad * 0.18, ey * 1.25);
-        ctx.lineTo(rad * 0.52, ey * 0.98);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      });
-      drawCelOval(ctx, rad * 0.52, 0, rad * 0.52, rad * 0.44, '#947F75', d, 0, true, 0.5);
-      drawCelOval(ctx, rad * 0.98, 0, rad * 0.16, rad * 0.18, '#2C2438', d, 0, true, 0.68);
-      drawCartoonEyes(ctx, rad * 0.58, rad * 0.22, rad * 0.16, '#FF5C72', d, {
+      // Stylized wolf torso + emerald spirit mane
+      drawCelOval(ctx, -rad * 0.18, 0, rad * 0.7, rad * 0.54, '#365314', d, 0, true, 0.46);
+      drawCelOval(ctx, rad * 0.24, 0, rad * 0.54, rad * 0.48, '#65A30D', d, 0, true, 0.56);
+      // Glowing spirit antlers
+      drawCurvedHorns(ctx, rad * 0.18, rad * 0.3, rad * 0.78, -rad * 0.36, '#A3E635', '#FEF08A', d);
+      // Snout
+      drawCelOval(ctx, rad * 0.68, 0, rad * 0.28, rad * 0.22, '#84CC16', d, 0, true, 0.54);
+      drawCartoonEyes(ctx, rad * 0.44, rad * 0.22, rad * 0.17, '#FEF08A', d, {
         mood: 'angry',
         glow: true,
         mouth: 'fangs',
@@ -225,122 +160,101 @@ export function drawPlagueMutant(ctx: CanvasRenderingContext2D, shape: EnemyShap
     }
 
     case 'plague_doctor': {
-      drawCapeTail(ctx, d, '#4C3070', '#E9D5FF', rad * 1.32, rad * 0.8);
-      drawHaloRing(ctx, rad * 1.12, 'rgba(192, 132, 252, 0.45)', d, 3, '#FFE066');
+      // Gilded Raven-Apothecary with feathered cloak, ivory-gold beak mask & emerald lantern-staff
+      drawFantasyWings(ctx, d, rad * 1.18, '#2E2A4A', '#A7F3D0', 'feathered', 3.8);
+      drawCapeTail(ctx, d, '#1E1B33', '#FFD166', rad * 1.38, rad * 0.84);
+      drawFantasyWeapon(ctx, rad * 0.14, rad * 0.7, rad * 1.24, -0.1, 'lantern_staff', '#34D399', '#FFD166', d);
 
+      // Wide gothic hat brim
+      drawCelOval(ctx, -rad * 0.04, 0, rad * 0.86, rad * 0.84, '#292544', d, 0, true, 0.46);
+      // Sculpted ivory-gold raven beak mask projecting forward
+      ctx.fillStyle = makeCartoonGrad(ctx, rad * 0.55, 0, rad * 0.58, '#FFFBEB', d.lx, d.ly, 0.62, -0.18);
       ctx.strokeStyle = outline;
-      ctx.lineWidth = rad * 0.1 + ow * 2;
+      ctx.lineWidth = ow;
       ctx.beginPath();
-      ctx.moveTo(-rad * 0.15, rad * 0.7);
-      ctx.lineTo(rad * 0.88, rad * 0.6);
+      ctx.moveTo(rad * 0.22, -rad * 0.32);
+      ctx.quadraticCurveTo(rad * 0.96, -rad * 0.14, rad * 1.18, 0);
+      ctx.quadraticCurveTo(rad * 0.96, rad * 0.14, rad * 0.22, rad * 0.32);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = '#FFD166';
-      ctx.lineWidth = rad * 0.08;
-      ctx.stroke();
-      drawEnergyCore(ctx, rad * 1.0, rad * 0.6, rad * 0.24, '#C084FC', '#FFD166', d);
-
-      // Ornate ivory bird-beak mask with golden edge
-      drawCrystalShard(ctx, rad * 0.34, 0, rad * 1.08, rad * 0.28, 0, '#FAF3E3', d);
-
-      // Stylish wide-brimmed hat with golden feather plume!
-      drawCelOval(ctx, 0, 0, rad * 0.88, rad * 0.88, '#463861', d, 0, true, 0.44);
-      drawCrystalShard(ctx, -rad * 0.18, -rad * 0.48, rad * 0.72, rad * 0.16, -2.55, '#E879F9', d);
-      drawCelOval(ctx, -rad * 0.06, 0, rad * 0.56, rad * 0.56, '#A855F7', d, 0, true, 0.46);
-      drawCelOval(ctx, -rad * 0.06, 0, rad * 0.44, rad * 0.44, '#5B4680', d, 0, true, 0.48);
-      drawCelBox(ctx, rad * 0.36, -rad * 0.14, rad * 0.16, rad * 0.28, 2, '#FFD166', d);
-
-      [-rad * 0.24, rad * 0.24].forEach((ey) => {
-        drawCelOval(ctx, rad * 0.52, ey, rad * 0.16, rad * 0.18, '#FFE066', d, 0, true, 0.72);
-        drawGlowBloom(ctx, rad * 0.52, ey, rad * 0.5, '#FACC15', 0.65);
+      drawCrescentCrest(ctx, rad * 0.06, 0, rad * 0.52, '#FFD166', d);
+      drawCartoonEyes(ctx, rad * 0.36, rad * 0.22, rad * 0.16, '#34D399', d, {
+        mood: 'focused',
+        scleraColor: '#1B192E',
+        glow: true,
+        brows: false,
       });
       break;
     }
 
     case 'flesh_titan': {
-      drawCartoonFoot(ctx, stride * 4.5, -rad * 0.55, rad * 0.32, rad * 0.24, '#6E3232', '#F1ECE1', d);
-      drawCartoonFoot(ctx, -stride * 4.5, rad * 0.55, rad * 0.32, rad * 0.24, '#6E3232', '#F1ECE1', d);
-
-      drawCelOval(ctx, -rad * 0.04, 0, rad * 0.86, rad * 0.94, '#B54545', d, 0, true, 0.48);
-      [-rad * 0.84, rad * 0.84].forEach((py) => {
-        drawCelOval(ctx, -rad * 0.08, py, rad * 0.38, rad * 0.3, '#FAF4E8', d, 0, true, 0.58);
-        drawCrystalShard(ctx, -rad * 0.08, py, rad * 0.42, rad * 0.14, py < 0 ? -Math.PI / 2 : Math.PI / 2, '#FFD166', d);
+      // Ancient Bog-Behemoth with massive mossy root-horns, amber heart core & stone-vine fists
+      drawPauldron(ctx, -rad * 0.12, -rad * 0.86, rad * 0.42, '#4D7C0F', '#D97706', '#FEF08A', d);
+      drawPauldron(ctx, -rad * 0.12, rad * 0.86, rad * 0.42, '#4D7C0F', '#D97706', '#FEF08A', d);
+      [-rad * 0.96, rad * 0.96].forEach((hy, idx) => {
+        const reach = isAttack ? rad * 0.3 : Math.sin(t * 3 + idx * Math.PI) * rad * 0.08;
+        drawCartoonHand(ctx, rad * 0.68 + reach, hy, rad * 0.3, '#65A30D', d, '#78350F');
       });
 
-      const lift = isAttack ? rad * 0.28 : 0;
-      drawCartoonHand(ctx, rad * 0.62 + lift, -rad * 0.52, rad * 0.28, '#CC5A5A', d);
-      drawCartoonHand(ctx, rad * 0.62 + lift, rad * 0.52, rad * 0.28, '#CC5A5A', d);
-      drawCelOval(ctx, rad * 0.84 + lift, 0, rad * 0.38, rad * 0.44, '#F4EFE4', d, 0.2, true, 0.58);
-      drawEnergyCore(ctx, rad * 0.84 + lift, 0, rad * 0.14, '#FF758F', '#FFFFFF', d);
-
-      drawCelOval(ctx, rad * 0.14, 0, rad * 0.46, rad * 0.44, '#D95B5B', d, 0, true, 0.5);
-      drawCartoonEyes(ctx, rad * 0.38, rad * 0.22, rad * 0.16, '#FFD6A5', d, {
+      drawCelOval(ctx, 0, 0, rad * 0.92, rad * 0.86, '#3F6212', d, 0, true, 0.46);
+      drawEnergyCore(ctx, -rad * 0.14, 0, rad * 0.3, '#F59E0B', '#FEF08A', d);
+      drawCurvedHorns(ctx, rad * 0.14, rad * 0.46, rad * 0.86, -rad * 0.3, '#78350F', '#BEF264', d);
+      drawCartoonEyes(ctx, rad * 0.46, rad * 0.28, rad * 0.2, '#FEF08A', d, {
         mood: 'angry',
+        scleraColor: '#1A2E05',
+        glow: true,
         mouth: 'fangs',
       });
       break;
     }
 
     case 'two_headed_ghoul': {
-      drawCartoonFoot(ctx, stride * 4.5, -rad * 0.52, rad * 0.28, rad * 0.2, '#593A2B', '#FB923C', d);
-      drawCartoonFoot(ctx, -stride * 4.5, rad * 0.52, rad * 0.28, rad * 0.2, '#593A2B', '#FB923C', d);
+      // Twin-Mask Spirit Oni with dual jade & coral theater masks & billowing violet spirit flame
+      drawFlowingRibbon(ctx, -rad * 0.22, -rad * 0.28, rad * 1.38, rad * 0.22, '#7C3AED', '#F472B6', d, 0);
+      drawFlowingRibbon(ctx, -rad * 0.22, rad * 0.28, rad * 1.38, rad * 0.22, '#4F46E5', '#6EE7B7', d, 1.8);
+      drawCelOval(ctx, -rad * 0.16, 0, rad * 0.78, rad * 0.82, '#581C87', d, 0, true, 0.46);
 
-      drawCelOval(ctx, -rad * 0.12, 0, rad * 0.78, rad * 0.86, '#A35A34', d, 0, true, 0.46);
-      ctx.strokeStyle = '#593422';
-      ctx.lineWidth = rad * 0.16;
-      ctx.beginPath();
-      ctx.moveTo(-rad * 0.6, -rad * 0.4);
-      ctx.lineTo(rad * 0.35, rad * 0.55);
-      ctx.moveTo(-rad * 0.6, rad * 0.4);
-      ctx.lineTo(rad * 0.35, -rad * 0.55);
-      ctx.stroke();
-
-      [-rad * 0.88, rad * 0.88].forEach((hy) => {
-        drawCartoonHand(ctx, rad * 0.38, hy, rad * 0.22, '#CC7441', d);
-      });
-
-      drawCelOval(ctx, rad * 0.2, -rad * 0.42, rad * 0.42, rad * 0.38, '#F08843', d, -0.15, true, 0.52);
-      drawCartoonEyes(ctx, rad * 0.4, -rad * 0.42, rad * 0.16, '#FDE047', d, {
-        mood: 'happy',
-        mouth: 'none',
-      });
-
-      drawCelOval(ctx, rad * 0.2, rad * 0.42, rad * 0.42, rad * 0.38, '#D96836', d, 0.15, true, 0.52);
-      drawCrystalShard(ctx, rad * 0.02, rad * 0.66, rad * 0.36, rad * 0.11, 1.15, '#FFD166', d);
-      drawCartoonEyes(ctx, rad * 0.4, rad * 0.42, rad * 0.16, '#A3E635', d, {
-        mood: 'angry',
-        mouth: 'none',
+      // Left jade mask + Right coral mask
+      [
+        { y: -rad * 0.42, base: '#6EE7B7', horn: '#FFD166', eye: '#FEF08A' },
+        { y: rad * 0.42, base: '#FDA4AF', horn: '#F43F5E', eye: '#FFFFFF' },
+      ].forEach((m) => {
+        drawCelOval(ctx, rad * 0.3, m.y, rad * 0.42, rad * 0.36, m.base, d, 0, true, 0.62);
+        drawCurvedHorns(ctx, rad * 0.22, m.y * 0.9, rad * 0.38, -rad * 0.16, m.horn, '#FFFFFF', d);
+        ctx.fillStyle = m.eye;
+        ctx.beginPath();
+        ctx.arc(rad * 0.46, m.y - rad * 0.1, rad * 0.08, 0, Math.PI * 2);
+        ctx.arc(rad * 0.46, m.y + rad * 0.1, rad * 0.08, 0, Math.PI * 2);
+        ctx.fill();
       });
       break;
     }
 
     case 'rot_sovereign':
     default: {
-      // GRAND FANTASY ALCHEMIST-PLAGUE EMPEROR BOSS!
-      drawCapeTail(ctx, d, '#5B8E34', '#D9FF66', rad * 1.36, rad * 0.88);
-      drawHaloRing(ctx, rad * 1.24, 'rgba(190, 242, 100, 0.62)', d, 5, '#FFE066');
+      // Sovereign Thorn-Monarch with blooming antler crown, moth-vine cape & emerald rune aura
+      drawFantasyWings(ctx, d, rad * 1.48, '#059669', '#FDE047', 'fairy', 4.2);
+      drawCapeTail(ctx, d, '#065F46', '#FEF08A', rad * 1.46, rad * 0.94);
+      drawHaloRing(ctx, rad * 1.28, `${energy}BB`, d, 6, '#FDE047');
 
-      drawCelBox(ctx, -rad * 0.94, -rad * 0.58, rad * 0.6, rad * 1.16, 10, '#445463', d);
-      [-rad * 0.28, 0, rad * 0.28].forEach((by, i) => {
-        const br = rad * (0.16 + Math.sin(t * 6 + i * 2) * 0.04);
-        drawEnergyCore(ctx, -rad * 0.64, by, br, '#BEF264', '#FFFFFF', d);
-      });
+      drawPauldron(ctx, -rad * 0.08, -rad * 0.84, rad * 0.38, '#047857', '#FFD166', '#FEF08A', d);
+      drawPauldron(ctx, -rad * 0.08, rad * 0.84, rad * 0.38, '#047857', '#FFD166', '#FEF08A', d);
+      drawFantasyWeapon(ctx, rad * 0.12, rad * 0.78, rad * 1.38, -0.08, 'lantern_staff', '#BEF264', '#FFD166', d);
 
-      [-rad * 0.84, rad * 0.84].forEach((py) => {
-        drawCelOval(ctx, -rad * 0.04, py, rad * 0.38, rad * 0.3, '#FAF4E8', d, 0, true, 0.56);
-        drawCrystalShard(ctx, rad * 0.02, py * 1.05, rad * 0.46, rad * 0.15, py < 0 ? -Math.PI / 2 : Math.PI / 2, '#A3E635', d);
-      });
+      drawCelOval(ctx, 0, 0, rad * 0.8, rad * 0.78, '#065F46', d, 0, true, 0.5);
+      // Majestic antler crown blooming with glowing pink-gold spirit blossoms
+      drawCurvedHorns(ctx, rad * 0.06, rad * 0.42, rad * 0.94, -rad * 0.38, '#A3E635', '#FEF08A', d);
+      drawTopCrown(ctx, -rad * 0.08, 0, rad * 0.42, '#FFD166', '#34D399', d);
+      drawSparkle(ctx, -rad * 0.45, -rad * 0.45, 4.2, '#FBCFE8', t, 0.92);
+      drawSparkle(ctx, -rad * 0.45, rad * 0.45, 4.2, '#FEF08A', -t, 0.92);
 
-      drawEnergyCore(ctx, rad * 0.98, rad * 0.68, rad * 0.3, '#A3E635', '#FFD166', d);
-      drawCelOval(ctx, 0.04 * rad, 0, rad * 0.76, rad * 0.74, '#8A4B3D', d, 0, true, 0.48);
-      drawTopCrown(ctx, -rad * 0.12, 0, rad * 0.4, '#FFD166', '#A3E635', d);
-
-      drawCartoonEyes(ctx, rad * 0.42, rad * 0.28, rad * 0.2, '#FF5C72', d, {
+      drawCartoonEyes(ctx, rad * 0.42, rad * 0.25, rad * 0.2, '#FEF08A', d, {
         mood: 'angry',
-        scleraColor: '#2B1616',
+        scleraColor: '#052E16',
         glow: true,
-        mouth: 'fangs',
+        browColor: '#A3E635',
       });
-      void energy;
       break;
     }
   }
