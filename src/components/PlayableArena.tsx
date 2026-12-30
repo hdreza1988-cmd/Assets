@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CloudRain,
   Crosshair,
   Flame,
+  Gamepad2,
   Heart,
+  Map as MapIcon,
   Plus,
-  RotateCcw,
   RotateCw,
   ShieldAlert,
+  Shuffle,
   Skull,
   Swords,
   Trash2,
@@ -14,6 +17,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { ARENA_MAPS_DATA, MAP_BIOMES } from '../data/arenaMaps';
 import { DRAGON_BOSSES_DATA, DRAGON_CLANS } from '../data/dragonBosses';
 import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
 import { ANIMATION_MAP, DIRECTIONS, angleToDirectionIndex } from '../data/presets';
@@ -25,9 +29,24 @@ import {
   isPointInTelegraphedZone,
 } from '../engine/bossSpecials';
 import { drawEnemyFrame } from '../engine/enemyRenderer';
+import {
+  WEATHER_PRESETS,
+  WORLD_H,
+  WORLD_W,
+  WeatherIntensity,
+  drawMapAnimatedOverlay,
+  drawMapViewport,
+  drawMapWaterAnimation,
+  drawWorldMinimap,
+  findSafeWorldPoint,
+  getCachedMapThumbnail,
+  getMapWorldData,
+  resolveMapCollisions,
+} from '../engine/mapRenderer';
 import { drawCharacterFrame } from '../engine/renderer';
 import { AnimationState, CharacterConfig, ShotStyle } from '../types/character';
 import { EnemyDefinition } from '../types/enemy';
+import { ArenaMapDefinition, MapWeatherKind } from '../types/map';
 import {
   playBossImpactSfx,
   playDeathSfx,
@@ -43,6 +62,8 @@ interface PlayableArenaProps {
   config: CharacterConfig;
   spawnEnemyDef?: EnemyDefinition | null;
   onClearSpawnDef?: () => void;
+  activeMap?: ArenaMapDefinition;
+  onSelectMap?: (map: ArenaMapDefinition) => void;
 }
 
 interface Bullet {
@@ -142,16 +163,51 @@ export function PlayableArena({
   config,
   spawnEnemyDef,
   onClearSpawnDef,
+  activeMap,
+  onSelectMap,
 }: PlayableArenaProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const configRef = useRef(config);
   configRef.current = config;
+
+  const [localMap, setLocalMap] = useState<ArenaMapDefinition>(ARENA_MAPS_DATA[0]);
+  const currentMap = activeMap ?? localMap;
+  const currentMapRef = useRef(currentMap);
+  currentMapRef.current = currentMap;
+
+  const handleChooseMap = (map: ArenaMapDefinition) => {
+    setLocalMap(map);
+    onSelectMap?.(map);
+  };
+
+  const [weatherOverride, setWeatherOverride] = useState<MapWeatherKind | 'auto'>('auto');
+  const [weatherIntensity, setWeatherIntensity] = useState<WeatherIntensity>('normal');
+  const weatherRef = useRef<{ overrideKind: MapWeatherKind | 'auto'; intensity: WeatherIntensity }>({
+    overrideKind: 'auto',
+    intensity: 'normal',
+  });
+  weatherRef.current = { overrideKind: weatherOverride, intensity: weatherIntensity };
 
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
   const [selectedSpawnId, setSelectedSpawnId] = useState<string>(ENEMIES_DATA[0].id);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 900;
+  });
+
+  const moveKnobRef = useRef<HTMLDivElement | null>(null);
+  const aimKnobRef = useRef<HTMLDivElement | null>(null);
+  const movePointerIdRef = useRef<number | null>(null);
+  const aimPointerIdRef = useRef<number | null>(null);
+  const moveBaseCenterRef = useRef<{ x: number; y: number; r: number }>({ x: 0, y: 0, r: 44 });
+  const aimBaseCenterRef = useRef<{ x: number; y: number; r: number }>({ x: 0, y: 0, r: 44 });
+  const [touchUiActive, setTouchUiActive] = useState<{ move: boolean; aim: boolean }>({
+    move: false,
+    aim: false,
+  });
 
   const [hud, setHud] = useState<{
     hp: number;
@@ -180,6 +236,10 @@ export function PlayableArena({
     py: number;
     vx: number;
     vy: number;
+    camX: number;
+    camY: number;
+    mouseScreenX: number;
+    mouseScreenY: number;
     aimX: number;
     aimY: number;
     dir: number;
@@ -196,6 +256,11 @@ export function PlayableArena({
     shake: number;
     keys: Set<string>;
     mouseDown: boolean;
+    touchMoveX: number;
+    touchMoveY: number;
+    touchAimActive: boolean;
+    touchAimAngle: number;
+    touchFiring: boolean;
     bullets: Bullet[];
     particles: Particle[];
     targets: Target[];
@@ -206,12 +271,16 @@ export function PlayableArena({
     floatingTexts: FloatingText[];
     hudTick: number;
   }>({
-    px: ARENA_W / 2,
-    py: ARENA_H / 2,
+    px: WORLD_W / 2,
+    py: WORLD_H / 2,
     vx: 0,
     vy: 0,
-    aimX: ARENA_W / 2 + 120,
-    aimY: ARENA_H / 2,
+    camX: WORLD_W / 2 - ARENA_W / 2,
+    camY: WORLD_H / 2 - ARENA_H / 2,
+    mouseScreenX: ARENA_W / 2 + 120,
+    mouseScreenY: ARENA_H / 2,
+    aimX: WORLD_W / 2 + 120,
+    aimY: WORLD_H / 2,
     dir: 2,
     visualAngle: 0,
     state: 'idle',
@@ -226,17 +295,22 @@ export function PlayableArena({
     shake: 0,
     keys: new Set(),
     mouseDown: false,
+    touchMoveX: 0,
+    touchMoveY: 0,
+    touchAimActive: false,
+    touchAimAngle: 0,
+    touchFiring: false,
     bullets: [],
     particles: [],
     targets: [
-      { id: 1, x: 130, y: 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 2, x: ARENA_W - 130, y: 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 3, x: 130, y: ARENA_H - 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
-      { id: 4, x: ARENA_W - 130, y: ARENA_H - 110, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 1, x: WORLD_W / 2 - 220, y: WORLD_H / 2 - 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 2, x: WORLD_W / 2 + 220, y: WORLD_H / 2 - 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 3, x: WORLD_W / 2 - 220, y: WORLD_H / 2 + 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
+      { id: 4, x: WORLD_W / 2 + 220, y: WORLD_H / 2 + 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
     ],
     hazards: [
-      { x: 230, y: 240, vx: 0, vy: 70, r: 15 },
-      { x: ARENA_W - 230, y: 240, vx: 0, vy: -70, r: 15 },
+      { x: WORLD_W / 2 - 170, y: WORLD_H / 2, vx: 0, vy: 70, r: 15 },
+      { x: WORLD_W / 2 + 170, y: WORLD_H / 2, vx: 0, vy: -70, r: 15 },
     ],
     enemies: [],
     enemyProjectiles: [],
@@ -245,28 +319,22 @@ export function PlayableArena({
     hudTick: 0,
   });
 
-  // Spawn enemy helper
+  // Spawn enemy helper (always collision-free inside huge world, near player if unspecified)
   const addEnemyInstance = (def: EnemyDefinition, x?: number, y?: number) => {
     const s = simRef.current;
-    // Position near edge or random perimeter if not specified
-    let spawnX = x;
-    let spawnY = y;
-    if (spawnX === undefined || spawnY === undefined) {
-      const edge = Math.floor(Math.random() * 4);
-      if (edge === 0) {
-        spawnX = 70 + Math.random() * (ARENA_W - 140);
-        spawnY = 60;
-      } else if (edge === 1) {
-        spawnX = ARENA_W - 60;
-        spawnY = 70 + Math.random() * (ARENA_H - 140);
-      } else if (edge === 2) {
-        spawnX = 70 + Math.random() * (ARENA_W - 140);
-        spawnY = ARENA_H - 60;
-      } else {
-        spawnX = 60;
-        spawnY = 70 + Math.random() * (ARENA_H - 140);
-      }
+    const world = getMapWorldData(currentMapRef.current);
+    const colR = Math.min(28, def.size * 0.72);
+    let desiredX = x;
+    let desiredY = y;
+    if (desiredX === undefined || desiredY === undefined) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 260 + Math.random() * 170;
+      desiredX = Math.max(100, Math.min(WORLD_W - 100, s.px + Math.cos(ang) * dist));
+      desiredY = Math.max(100, Math.min(WORLD_H - 100, s.py + Math.sin(ang) * dist));
     }
+    const safe = findSafeWorldPoint(world, desiredX, desiredY, colR);
+    const spawnX = safe.x;
+    const spawnY = safe.y;
 
     const newEnemy: ActiveEnemy = {
       id: nextEnemyId++,
@@ -316,13 +384,63 @@ export function PlayableArena({
     }
   }, [spawnEnemyDef, onClearSpawnDef]);
 
-  // Initial populate with 2 friendly starter adversaries if empty
-  useEffect(() => {
-    if (simRef.current.enemies.length === 0) {
-      addEnemyInstance(ENEMIES_DATA[0], 180, 160); // Cyber Recon Drone
-      addEnemyInstance(ENEMIES_DATA[10], ARENA_W - 180, ARENA_H - 160); // Acid Slug
+  // Keep player, targets, hazards, and active enemies safely outside obstacles whenever the map changes
+  const relocateEntitiesSafely = (map: ArenaMapDefinition, resetToCenter = false) => {
+    const s = simRef.current;
+    const world = getMapWorldData(map);
+    const pSafe = findSafeWorldPoint(
+      world,
+      resetToCenter ? WORLD_W / 2 : s.px,
+      resetToCenter ? WORLD_H / 2 : s.py,
+      18
+    );
+    s.px = pSafe.x;
+    s.py = pSafe.y;
+    s.camX = Math.max(0, Math.min(WORLD_W - ARENA_W, s.px - ARENA_W / 2));
+    s.camY = Math.max(0, Math.min(WORLD_H - ARENA_H, s.py - ARENA_H / 2));
+    s.aimX = s.camX + s.mouseScreenX;
+    s.aimY = s.camY + s.mouseScreenY;
+
+    const targetOffsets = [
+      [-230, -140],
+      [230, -140],
+      [-230, 140],
+      [230, 140],
+    ];
+    s.targets.forEach((t, idx) => {
+      const [ox, oy] = targetOffsets[idx] ?? [0, 0];
+      const safe = findSafeWorldPoint(world, WORLD_W / 2 + ox, WORLD_H / 2 + oy, 22);
+      t.x = safe.x;
+      t.y = safe.y;
+    });
+
+    const hazardOffsets = [
+      [-180, -40],
+      [180, 40],
+    ];
+    s.hazards.forEach((h, idx) => {
+      const [ox, oy] = hazardOffsets[idx] ?? [0, 0];
+      const safe = findSafeWorldPoint(world, WORLD_W / 2 + ox, WORLD_H / 2 + oy, h.r + 4);
+      h.x = safe.x;
+      h.y = safe.y;
+    });
+
+    for (const en of s.enemies) {
+      const safe = findSafeWorldPoint(world, en.x, en.y, Math.min(28, en.def.size * 0.72));
+      en.x = safe.x;
+      en.y = safe.y;
     }
-  }, []);
+  };
+
+  useEffect(() => {
+    const firstMount = simRef.current.enemies.length === 0;
+    relocateEntitiesSafely(currentMap, firstMount);
+    if (firstMount) {
+      const s = simRef.current;
+      addEnemyInstance(ENEMIES_DATA[0], s.px - 240, s.py - 120); // Cyber Recon Drone
+      addEnemyInstance(ENEMIES_DATA[10], s.px + 240, s.py + 120); // Acid Slug
+    }
+  }, [currentMap.id]);
 
   const handleSpawnSelected = () => {
     const found =
@@ -415,8 +533,6 @@ export function PlayableArena({
 
   const resetArena = () => {
     const s = simRef.current;
-    s.px = ARENA_W / 2;
-    s.py = ARENA_H / 2;
     s.vx = 0;
     s.vy = 0;
     s.hp = MAX_HP;
@@ -436,10 +552,11 @@ export function PlayableArena({
       t.respawnTimer = 0;
       t.flash = 0;
     });
-    // Re-seed 2 enemies
     s.enemies = [];
-    addEnemyInstance(ENEMIES_DATA[0], 180, 160);
-    addEnemyInstance(ENEMIES_DATA[10], ARENA_W - 180, ARENA_H - 160);
+    relocateEntitiesSafely(currentMapRef.current, true);
+    // Re-seed 2 enemies safely near player
+    addEnemyInstance(ENEMIES_DATA[0], s.px - 240, s.py - 120);
+    addEnemyInstance(ENEMIES_DATA[10], s.px + 240, s.py + 120);
   };
 
   const fireShot = () => {
@@ -460,8 +577,8 @@ export function PlayableArena({
     s.stateTimer = 0.34;
     s.shake = shotStyle === 'piercing_beam' || shotStyle === 'triple_fan' ? 3.5 : 2.3;
 
-    const dirInfo = DIRECTIONS[s.dir];
-    const angle = dirInfo.angleRad;
+    const angle = Math.atan2(s.aimY - s.py, s.aimX - s.px);
+    s.dir = angleToDirectionIndex(angle);
     const muzzleDist = 36;
     const bx = s.px + Math.cos(angle) * muzzleDist;
     const by = s.py + Math.sin(angle) * muzzleDist;
@@ -548,6 +665,190 @@ export function PlayableArena({
     };
   }, []);
 
+  const resetTouchState = () => {
+    const s = simRef.current;
+    s.touchMoveX = 0;
+    s.touchMoveY = 0;
+    s.touchFiring = false;
+    s.touchAimActive = false;
+    movePointerIdRef.current = null;
+    aimPointerIdRef.current = null;
+    if (moveKnobRef.current) moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    if (aimKnobRef.current) aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    setTouchUiActive({ move: false, aim: false });
+  };
+
+  useEffect(() => {
+    if (!showTouchControls) resetTouchState();
+  }, [showTouchControls]);
+
+  const applyAutoAimToNearest = () => {
+    const s = simRef.current;
+    let bestDist = Infinity;
+    let bestX = s.aimX;
+    let bestY = s.aimY;
+    let found = false;
+
+    for (const en of s.enemies) {
+      if (en.state === 'death') continue;
+      const d = Math.hypot(en.x - s.px, en.y - s.py);
+      if (d < bestDist && d < 620) {
+        bestDist = d;
+        bestX = en.x;
+        bestY = en.y;
+        found = true;
+      }
+    }
+    if (!found) {
+      for (const tg of s.targets) {
+        if (tg.hp <= 0) continue;
+        const d = Math.hypot(tg.x - s.px, tg.y - s.py);
+        if (d < bestDist && d < 520) {
+          bestDist = d;
+          bestX = tg.x;
+          bestY = tg.y;
+          found = true;
+        }
+      }
+    }
+    if (found) {
+      s.aimX = bestX;
+      s.aimY = bestY;
+      s.mouseScreenX = bestX - s.camX;
+      s.mouseScreenY = bestY - s.camY;
+      s.touchAimAngle = Math.atan2(bestY - s.py, bestX - s.px);
+    }
+  };
+
+  const updateMoveStick = (clientX: number, clientY: number) => {
+    const { x: cx, y: cy, r: maxR } = moveBaseCenterRef.current;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxR);
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : 0;
+    const kx = nx * clamped;
+    const ky = ny * clamped;
+
+    if (moveKnobRef.current) {
+      moveKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+    }
+
+    const norm = dist / maxR;
+    const deadzone = 0.12;
+    if (norm < deadzone) {
+      simRef.current.touchMoveX = 0;
+      simRef.current.touchMoveY = 0;
+    } else {
+      const mag = Math.min(1, (norm - deadzone) / (1 - deadzone));
+      simRef.current.touchMoveX = nx * mag;
+      simRef.current.touchMoveY = ny * mag;
+    }
+  };
+
+  const updateAimStick = (clientX: number, clientY: number) => {
+    const { x: cx, y: cy, r: maxR } = aimBaseCenterRef.current;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxR);
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : 0;
+    const kx = nx * clamped;
+    const ky = ny * clamped;
+
+    if (aimKnobRef.current) {
+      aimKnobRef.current.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+    }
+
+    if (dist > 10) {
+      simRef.current.touchAimActive = true;
+      simRef.current.touchAimAngle = Math.atan2(ny, nx);
+    } else {
+      simRef.current.touchAimActive = false;
+      applyAutoAimToNearest();
+    }
+  };
+
+  const handleMovePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movePointerIdRef.current !== null) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    moveBaseCenterRef.current = {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      r: Math.max(32, rect.width / 2 - 22),
+    };
+    movePointerIdRef.current = e.pointerId;
+    setTouchUiActive((prev) => ({ ...prev, move: true }));
+    updateMoveStick(e.clientX, e.clientY);
+  };
+
+  const handleMovePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    updateMoveStick(e.clientX, e.clientY);
+  };
+
+  const handleMovePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (movePointerIdRef.current !== e.pointerId) return;
+    movePointerIdRef.current = null;
+    simRef.current.touchMoveX = 0;
+    simRef.current.touchMoveY = 0;
+    if (moveKnobRef.current) {
+      moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    }
+    setTouchUiActive((prev) => ({ ...prev, move: false }));
+  };
+
+  const handleAimPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (aimPointerIdRef.current !== null) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    aimBaseCenterRef.current = {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      r: Math.max(32, rect.width / 2 - 22),
+    };
+    aimPointerIdRef.current = e.pointerId;
+    simRef.current.touchFiring = true;
+    setTouchUiActive((prev) => ({ ...prev, aim: true }));
+    updateAimStick(e.clientX, e.clientY);
+    fireShot();
+  };
+
+  const handleAimPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (aimPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    updateAimStick(e.clientX, e.clientY);
+  };
+
+  const handleAimPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (aimPointerIdRef.current !== e.pointerId) return;
+    aimPointerIdRef.current = null;
+    simRef.current.touchFiring = false;
+    simRef.current.touchAimActive = false;
+    if (aimKnobRef.current) {
+      aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    }
+    setTouchUiActive((prev) => ({ ...prev, aim: false }));
+  };
+
+  const updateTouchCanvasPos = (touch: React.Touch) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = ((touch.clientX - rect.left) / rect.width) * ARENA_W;
+    const sy = ((touch.clientY - rect.top) / rect.height) * ARENA_H;
+    simRef.current.mouseScreenX = Math.max(0, Math.min(ARENA_W, sx));
+    simRef.current.mouseScreenY = Math.max(0, Math.min(ARENA_H, sy));
+    simRef.current.aimX = simRef.current.camX + simRef.current.mouseScreenX;
+    simRef.current.aimY = simRef.current.camY + simRef.current.mouseScreenY;
+  };
+
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -558,7 +859,10 @@ export function PlayableArena({
       const s = simRef.current;
       const cfg = configRef.current;
 
-      // Smooth Movement
+      const activeArenaMap = currentMapRef.current;
+      const world = getMapWorldData(activeArenaMap);
+
+      // Smooth Movement with solid obstacle collisions (trees, water, rocks, walls, crates, etc.)
       let mx = 0;
       let my = 0;
       if (s.state !== 'death') {
@@ -566,35 +870,75 @@ export function PlayableArena({
         if (s.keys.has('s') || s.keys.has('arrowdown')) my += 1;
         if (s.keys.has('a') || s.keys.has('arrowleft')) mx -= 1;
         if (s.keys.has('d') || s.keys.has('arrowright')) mx += 1;
+        mx += s.touchMoveX;
+        my += s.touchMoveY;
       }
-      const moving = mx !== 0 || my !== 0;
-      const targetSpeed = s.reloading ? 150 : 215;
-      const len = moving ? Math.hypot(mx, my) : 1;
+      const magRaw = Math.hypot(mx, my);
+      const moving = magRaw > 0.01;
+      const moveScale = Math.min(1, magRaw);
+      const targetSpeed = (s.reloading ? 155 : 230) * moveScale;
+      const len = moving ? magRaw : 1;
       const targetVx = moving ? (mx / len) * targetSpeed : 0;
       const targetVy = moving ? (my / len) * targetSpeed : 0;
       const moveEase = 1 - Math.exp(-18 * dt);
       s.vx += (targetVx - s.vx) * moveEase;
       s.vy += (targetVy - s.vy) * moveEase;
-      s.px = Math.max(44, Math.min(ARENA_W - 44, s.px + s.vx * dt));
-      s.py = Math.max(44, Math.min(ARENA_H - 44, s.py + s.vy * dt));
+      const resolvedPlayer = resolveMapCollisions(
+        s.px + s.vx * dt,
+        s.py + s.vy * dt,
+        18,
+        world
+      );
+      s.px = resolvedPlayer.x;
+      s.py = resolvedPlayer.y;
 
-      // 8-way aim toward mouse cursor
+      // Smooth camera follow clamped to the massive 9000x6000 world
+      const targetCamX = Math.max(0, Math.min(WORLD_W - ARENA_W, s.px - ARENA_W / 2));
+      const targetCamY = Math.max(0, Math.min(WORLD_H - ARENA_H, s.py - ARENA_H / 2));
+      const camEase = 1 - Math.exp(-10 * dt);
+      s.camX += (targetCamX - s.camX) * camEase;
+      s.camY += (targetCamY - s.camY) * camEase;
+
+      // Keep world-space aim synced with touch twin-stick or camera-relative mouse cursor
+      if (s.touchAimActive && s.state !== 'death') {
+        s.aimX = s.px + Math.cos(s.touchAimAngle) * 180;
+        s.aimY = s.py + Math.sin(s.touchAimAngle) * 180;
+        s.mouseScreenX = Math.max(0, Math.min(ARENA_W, s.aimX - s.camX));
+        s.mouseScreenY = Math.max(0, Math.min(ARENA_H, s.aimY - s.camY));
+      } else if (
+        moving &&
+        Math.hypot(s.touchMoveX, s.touchMoveY) > 0.15 &&
+        !s.mouseDown &&
+        !s.touchFiring &&
+        s.state !== 'death'
+      ) {
+        // Single-thumb mobile play: smoothly face movement direction while walking with left stick
+        const moveAngle = Math.atan2(s.touchMoveY, s.touchMoveX);
+        s.aimX = s.px + Math.cos(moveAngle) * 160;
+        s.aimY = s.py + Math.sin(moveAngle) * 160;
+        s.mouseScreenX = Math.max(0, Math.min(ARENA_W, s.aimX - s.camX));
+        s.mouseScreenY = Math.max(0, Math.min(ARENA_H, s.aimY - s.camY));
+      } else {
+        s.aimX = s.camX + s.mouseScreenX;
+        s.aimY = s.camY + s.mouseScreenY;
+      }
+
+      // Smooth continuous 360-degree aim toward cursor/stick (covers all angles between the 8 sectors)
       if (s.state !== 'death') {
         const aimAngle = Math.atan2(s.aimY - s.py, s.aimX - s.px);
         s.dir = angleToDirectionIndex(aimAngle);
-        const targetVisualAngle = DIRECTIONS[s.dir].angleRad;
         const diff = Math.atan2(
-          Math.sin(targetVisualAngle - s.visualAngle),
-          Math.cos(targetVisualAngle - s.visualAngle)
+          Math.sin(aimAngle - s.visualAngle),
+          Math.cos(aimAngle - s.visualAngle)
         );
-        s.visualAngle += diff * (1 - Math.exp(-24 * dt));
+        s.visualAngle += diff * (1 - Math.exp(-26 * dt));
       }
 
       if (s.shootCooldown > 0) s.shootCooldown = Math.max(0, s.shootCooldown - dt);
       if (s.hitInvuln > 0) s.hitInvuln = Math.max(0, s.hitInvuln - dt);
       if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
 
-      if (s.mouseDown && s.state !== 'death') {
+      if ((s.mouseDown || s.touchFiring) && s.state !== 'death') {
         fireShot();
       }
 
@@ -639,10 +983,22 @@ export function PlayableArena({
         s.frame = (s.frame + dt * fps) % meta.frameCount;
       }
 
-      // Update hazards
+      // Update patrol bumper hazards (stay around central plaza & bounce off solid obstacles)
       for (const hz of s.hazards) {
-        hz.y += hz.vy * dt;
-        if (hz.y < 76 || hz.y > ARENA_H - 76) hz.vy *= -1;
+        const nextY = hz.y + hz.vy * dt;
+        const resolvedHz = resolveMapCollisions(hz.x, nextY, hz.r, world);
+        if (
+          Math.abs(resolvedHz.y - nextY) > 1 ||
+          nextY < WORLD_H / 2 - 210 ||
+          nextY > WORLD_H / 2 + 210
+        ) {
+          hz.vy *= -1;
+          hz.x = resolvedHz.x;
+          hz.y = resolvedHz.y;
+        } else {
+          hz.x = resolvedHz.x;
+          hz.y = resolvedHz.y;
+        }
         if (s.state !== 'death' && s.hitInvuln <= 0) {
           if (Math.hypot(hz.x - s.px, hz.y - s.py) < hz.r + 22) {
             triggerHit(25);
@@ -714,8 +1070,8 @@ export function PlayableArena({
             en.y,
             s.px,
             s.py,
-            ARENA_W,
-            ARENA_H
+            WORLD_W,
+            WORLD_H
           );
           s.telegraphedZones.push(...zones);
           en.castingTimer = meta.warningTime + meta.impactTime;
@@ -745,8 +1101,15 @@ export function PlayableArena({
           const spd = en.def.speed * 0.95;
           en.vx = Math.cos(targetAngle) * spd;
           en.vy = Math.sin(targetAngle) * spd;
-          en.x = Math.max(38, Math.min(ARENA_W - 38, en.x + en.vx * dt));
-          en.y = Math.max(38, Math.min(ARENA_H - 38, en.y + en.vy * dt));
+          const enColR = Math.min(28, en.def.size * 0.72);
+          const resolvedEn = resolveMapCollisions(
+            en.x + en.vx * dt,
+            en.y + en.vy * dt,
+            enColR,
+            world
+          );
+          en.x = resolvedEn.x;
+          en.y = resolvedEn.y;
           en.walkClock += dt * (spd / 4);
           en.state = 'walk';
         } else if (en.state !== 'attack' && en.state !== 'hit' && en.castingTimer <= 0) {
@@ -889,9 +1252,9 @@ export function PlayableArena({
         if (
           ep.life <= 0 ||
           ep.x < 16 ||
-          ep.x > ARENA_W - 16 ||
+          ep.x > WORLD_W - 16 ||
           ep.y < 16 ||
-          ep.y > ARENA_H - 16
+          ep.y > WORLD_H - 16
         ) {
           return false;
         }
@@ -927,9 +1290,9 @@ export function PlayableArena({
         if (
           b.life <= 0 ||
           b.x < 16 ||
-          b.x > ARENA_W - 16 ||
+          b.x > WORLD_W - 16 ||
           b.y < 16 ||
-          b.y > ARENA_H - 16
+          b.y > WORLD_H - 16
         ) {
           return false;
         }
@@ -1073,42 +1436,37 @@ export function PlayableArena({
           }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-          const sx = s.shake > 0 ? (Math.random() - 0.5) * s.shake * 2 : 0;
-          const sy = s.shake > 0 ? (Math.random() - 0.5) * s.shake * 2 : 0;
-          ctx.translate(sx, sy);
-
-          // Top-down tactical courtyard tiles
-          ctx.fillStyle = '#3B6F48';
+          ctx.fillStyle = '#141923';
           ctx.fillRect(0, 0, ARENA_W, ARENA_H);
 
-          // Subtle tiled grass/stone bands
-          ctx.fillStyle = 'rgba(255,255,255,0.035)';
-          for (let gx = 0; gx < ARENA_W; gx += 64) {
-            for (let gy = 0; gy < ARENA_H; gy += 64) {
-              if ((gx / 64 + gy / 64) % 2 === 0) {
-                ctx.fillRect(gx, gy, 64, 64);
-              }
-            }
-          }
+          const sx = s.shake > 0 ? (Math.random() - 0.5) * s.shake * 2 : 0;
+          const sy = s.shake > 0 ? (Math.random() - 0.5) * s.shake * 2 : 0;
+          ctx.save();
+          ctx.translate(sx, sy);
 
-          // Arena stone perimeter border
-          ctx.strokeStyle = '#253D2C';
-          ctx.lineWidth = 18;
-          ctx.strokeRect(9, 9, ARENA_W - 18, ARENA_H - 18);
-          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(20, 20, ARENA_W - 40, ARENA_H - 40);
+          // Render only visible 512x512 chunks of the massive 9000x6000 fantasy arena map
+          drawMapViewport(ctx, activeArenaMap, s.camX, s.camY, ARENA_W, ARENA_H);
 
-          // 8-way aim line indicator
+          // Shift into world coordinate space for all actors, obstacles, bullets & telegraphs
+          ctx.translate(-s.camX, -s.camY);
+
+          // Live animated river/lake waves, shoreline foam, pier wakes & crisp top-layered bridges
+          drawMapWaterAnimation(ctx, world, s.camX, s.camY, ARENA_W, ARENA_H, now * 0.001, true);
+
+          // Free 360-degree aim line indicator pointing directly at cursor
           if (s.state !== 'death') {
-            const ang = DIRECTIONS[s.dir].angleRad;
+            const aimDx = s.aimX - s.px;
+            const aimDy = s.aimY - s.py;
+            const aimDist = Math.hypot(aimDx, aimDy);
+            const ang = Math.atan2(aimDy, aimDx);
+            const lineEnd = Math.min(130, Math.max(46, aimDist));
             ctx.save();
-            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+            ctx.lineWidth = 1.6;
             ctx.setLineDash([5, 6]);
             ctx.beginPath();
             ctx.moveTo(s.px + Math.cos(ang) * 38, s.py + Math.sin(ang) * 38);
-            ctx.lineTo(s.px + Math.cos(ang) * 108, s.py + Math.sin(ang) * 108);
+            ctx.lineTo(s.px + Math.cos(ang) * lineEnd, s.py + Math.sin(ang) * lineEnd);
             ctx.stroke();
             ctx.restore();
           }
@@ -1437,22 +1795,48 @@ export function PlayableArena({
             return true;
           });
 
-          // Aim reticle at mouse position
+          ctx.restore(); // Exit world space + shake transform
+
+          // Animated ambient weather/motes for current fantasy map (screen space)
+          drawMapAnimatedOverlay(ctx, activeArenaMap, ARENA_W, ARENA_H, nowSec, weatherRef.current);
+
+          // Corner radar minimap showing huge world, camera box, player, enemies & dragon bosses
+          const minimapThumb = getCachedMapThumbnail(activeArenaMap, 336, 224);
+          drawWorldMinimap(
+            ctx,
+            world,
+            minimapThumb,
+            16,
+            ARENA_H - 128,
+            168,
+            112,
+            s.camX,
+            s.camY,
+            ARENA_W,
+            ARENA_H,
+            s.px,
+            s.py,
+            s.enemies
+              .filter((e) => e.state !== 'death')
+              .map((e) => ({ x: e.x, y: e.y, isBoss: isBossEnemy(e.def) }))
+          );
+
+          // Crisp aim reticle at screen mouse position
           ctx.save();
           ctx.strokeStyle = 'rgba(255,255,255,0.85)';
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.arc(s.aimX, s.aimY, 9, 0, Math.PI * 2);
+          ctx.arc(s.mouseScreenX, s.mouseScreenY, 9, 0, Math.PI * 2);
           ctx.stroke();
           ctx.beginPath();
-          ctx.moveTo(s.aimX - 13, s.aimY);
-          ctx.lineTo(s.aimX - 5, s.aimY);
-          ctx.moveTo(s.aimX + 5, s.aimY);
-          ctx.lineTo(s.aimX + 13, s.aimY);
-          ctx.moveTo(s.aimX, s.aimY - 13);
-          ctx.lineTo(s.aimX, s.aimY - 5);
-          ctx.moveTo(s.aimX, s.aimY + 5);
-          ctx.lineTo(s.aimX, s.aimY + 13);
+          ctx.moveTo(s.mouseScreenX - 13, s.mouseScreenY);
+          ctx.lineTo(s.mouseScreenX - 5, s.mouseScreenY);
+          ctx.moveTo(s.mouseScreenX + 5, s.mouseScreenY);
+          ctx.lineTo(s.mouseScreenX + 13, s.mouseScreenY);
+          ctx.moveTo(s.mouseScreenX, s.mouseScreenY - 13);
+          ctx.lineTo(s.mouseScreenX, s.mouseScreenY - 5);
+          ctx.moveTo(s.mouseScreenX, s.mouseScreenY + 5);
+          ctx.lineTo(s.mouseScreenX, s.mouseScreenY + 13);
           ctx.stroke();
           ctx.restore();
         }
@@ -1488,8 +1872,12 @@ export function PlayableArena({
 
   const updateMousePos = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    simRef.current.aimX = ((e.clientX - rect.left) / rect.width) * ARENA_W;
-    simRef.current.aimY = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+    const sx = ((e.clientX - rect.left) / rect.width) * ARENA_W;
+    const sy = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+    simRef.current.mouseScreenX = sx;
+    simRef.current.mouseScreenY = sy;
+    simRef.current.aimX = simRef.current.camX + sx;
+    simRef.current.aimY = simRef.current.camY + sy;
   };
 
   return (
@@ -1582,11 +1970,93 @@ export function PlayableArena({
           </button>
           <button
             type="button"
+            onClick={() => setShowTouchControls((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              showTouchControls
+                ? 'bg-[#E85D2A] text-white hover:bg-[#D14E1E]'
+                : 'bg-[#F4F6F9] text-[#181C26] hover:bg-[#E7EBF2]'
+            }`}
+          >
+            <Gamepad2 className="w-3.5 h-3.5" />
+            <span>کنترل لمسی</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? 'روشن کردن صدا' : 'قطع صدا'}
             className="p-1.5 rounded-md bg-[#F4F6F9] text-[#5A6275] hover:text-[#181C26] transition-colors"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Map Picker Toolbar (150 Fantasy Maps) */}
+      <div className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="font-bold text-[#181C26] flex items-center gap-1.5 whitespace-nowrap">
+            <MapIcon className="w-4 h-4 text-[#E85D2A]" />
+            <span>زمین بازی (۱۵۰ نقشه):</span>
+          </span>
+          <select
+            value={currentMap.id}
+            onChange={(e) => {
+              const found = ARENA_MAPS_DATA.find((m) => m.id === e.target.value);
+              if (found) handleChooseMap(found);
+            }}
+            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[290px] truncate"
+          >
+            {MAP_BIOMES.map((biome) => (
+              <optgroup key={biome.id} label={biome.labelFa}>
+                {ARENA_MAPS_DATA.filter((m) => m.biome === biome.id).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    #{m.index} {m.nameFa} — {m.layoutFa}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <CloudRain className="w-3.5 h-3.5 text-[#E85D2A]" />
+            <select
+              value={weatherOverride}
+              onChange={(e) => setWeatherOverride(e.target.value as MapWeatherKind | 'auto')}
+              className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A]"
+              aria-label="نوع آب‌وهوا"
+            >
+              {WEATHER_PRESETS.map((wp) => (
+                <option key={wp.id} value={wp.id}>
+                  {wp.labelFa}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <select
+            value={weatherIntensity}
+            onChange={(e) => setWeatherIntensity(e.target.value as WeatherIntensity)}
+            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-2 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A]"
+            aria-label="شدت آب‌وهوا"
+          >
+            <option value="off">خاموش</option>
+            <option value="gentle">ملایم</option>
+            <option value="normal">متوسط</option>
+            <option value="intense">شدید</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => {
+              const rand = ARENA_MAPS_DATA[Math.floor(Math.random() * ARENA_MAPS_DATA.length)];
+              handleChooseMap(rand);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F4F6F9] text-[#181C26] font-semibold hover:bg-[#E8ECF2] transition-colors whitespace-nowrap"
+          >
+            <Shuffle className="w-3.5 h-3.5 text-[#E85D2A]" />
+            <span>زمین تصادفی</span>
           </button>
         </div>
       </div>
@@ -1686,7 +2156,23 @@ export function PlayableArena({
           onMouseLeave={() => {
             simRef.current.mouseDown = false;
           }}
-          className="w-full h-auto rounded-lg cursor-crosshair block"
+          onTouchStart={(e) => {
+            if (e.touches.length === 0) return;
+            updateTouchCanvasPos(e.touches[0]);
+            simRef.current.touchFiring = true;
+            fireShot();
+          }}
+          onTouchMove={(e) => {
+            if (e.touches.length === 0) return;
+            updateTouchCanvasPos(e.touches[0]);
+          }}
+          onTouchEnd={() => {
+            simRef.current.touchFiring = false;
+          }}
+          onTouchCancel={() => {
+            simRef.current.touchFiring = false;
+          }}
+          className="w-full h-auto rounded-lg cursor-crosshair block touch-none select-none"
           style={{ aspectRatio: `${ARENA_W} / ${ARENA_H}` }}
         />
 
@@ -1714,13 +2200,99 @@ export function PlayableArena({
         )}
       </div>
 
+      {/* Dedicated Mobile / Touch Twin-Stick Controller Deck (keeps canvas & minimap unobstructed) */}
+      {showTouchControls && (
+        <div
+          dir="ltr"
+          className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-4 flex items-center justify-between gap-4 select-none touch-none shadow-sm"
+        >
+          {/* Left Analog Movement Joystick */}
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              onPointerDown={handleMovePointerDown}
+              onPointerMove={handleMovePointerMove}
+              onPointerUp={handleMovePointerUp}
+              onPointerCancel={handleMovePointerUp}
+              className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing transition-colors ${
+                touchUiActive.move
+                  ? 'bg-[#FFF3EE] border-[#E85D2A]'
+                  : 'bg-[#F4F6F9] border-[#CFD6E2]'
+              }`}
+              aria-label="جوی‌استیک حرکت"
+            >
+              <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#B8C2D1] pointer-events-none" />
+              <span className="pointer-events-none absolute top-1.5 text-[10px] font-bold text-[#8A94A6]">▲</span>
+              <span className="pointer-events-none absolute bottom-1.5 text-[10px] font-bold text-[#8A94A6]">▼</span>
+              <span className="pointer-events-none absolute left-2 text-[10px] font-bold text-[#8A94A6]">◀</span>
+              <span className="pointer-events-none absolute right-2 text-[10px] font-bold text-[#8A94A6]">▶</span>
+              <div
+                ref={moveKnobRef}
+                className={`pointer-events-none absolute w-12 h-12 rounded-full border-2 shadow-md flex items-center justify-center transition-colors ${
+                  touchUiActive.move
+                    ? 'bg-[#E85D2A] border-[#9E3510] text-white'
+                    : 'bg-[#181C26] border-[#3B4254] text-white/90'
+                }`}
+              >
+                <div className="w-4 h-4 rounded-full bg-white/25 border border-white/40" />
+              </div>
+            </div>
+            <span className="text-[11px] font-bold text-[#5A6275]">حرکت ۳۶۰°</span>
+          </div>
+
+          {/* Center Quick Actions for Mobile */}
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={triggerReload}
+              className="w-14 h-14 rounded-full bg-[#F4F6F9] active:bg-[#E85D2A] active:text-white border-2 border-[#CFD6E2] active:border-[#B64116] text-[#181C26] flex flex-col items-center justify-center gap-0.5 shadow-sm touch-none transition-colors"
+              aria-label="ریلود"
+            >
+              <RotateCw className="w-4 h-4" />
+              <span className="text-[10px] font-bold">ریلود</span>
+            </button>
+            <span className="text-[10px] font-mono tabular-nums font-bold text-[#5A6275]">
+              {hud.reloading ? 'در حال پر شدن…' : `${hud.ammo}/${MAX_AMMO}`}
+            </span>
+          </div>
+
+          {/* Right Analog Aim & Fire Twin-Stick */}
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              onPointerDown={handleAimPointerDown}
+              onPointerMove={handleAimPointerMove}
+              onPointerUp={handleAimPointerUp}
+              onPointerCancel={handleAimPointerUp}
+              className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-crosshair transition-colors ${
+                touchUiActive.aim
+                  ? 'bg-[#FFF3EE] border-[#E85D2A]'
+                  : 'bg-[#F4F6F9] border-[#CFD6E2]'
+              }`}
+              aria-label="جوی‌استیک هدف‌گیری و شلیک"
+            >
+              <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#E85D2A]/45 pointer-events-none" />
+              <div
+                ref={aimKnobRef}
+                className={`pointer-events-none absolute w-14 h-14 rounded-full border-2 shadow-md flex items-center justify-center transition-colors ${
+                  touchUiActive.aim
+                    ? 'bg-[#C93B1A] border-[#7E1F09] text-white'
+                    : 'bg-[#E85D2A] border-[#B64116] text-white'
+                }`}
+              >
+                <Crosshair className="w-6 h-6" />
+              </div>
+            </div>
+            <span className="text-[11px] font-bold text-[#5A6275]">هدف و شلیک</span>
+          </div>
+        </div>
+      )}
+
       {/* Control legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5A6275] px-1">
         <p>
-          کنترل‌ها: حرکت در ۸ جهت با کلیدهای{' '}
-          <strong className="font-mono text-[#181C26]">WASD</strong> یا جهت‌نماها ·
-          هدف‌گیری با ماوس · شلیک با کلیک چپ یا{' '}
-          <strong className="font-mono text-[#181C26]">Space</strong> · ریلود با{' '}
+          کنترل‌ها: حرکت در زمین بزرگ <strong className="font-mono text-[#181C26]">{WORLD_W}×{WORLD_H}</strong> با{' '}
+          <strong className="font-mono text-[#181C26]">WASD</strong> / جهت‌نماها یا جوی‌استیک لمسی موبایل · دوربین دنبال‌کننده و رادار کوچک گوشه تصویر ·
+          عبور از رودخانه فقط از روی پل‌ها (درخت، دریاچه، سنگ، دیوار و جعبه کاملاً جامد هستند) ·
+          هدف‌گیری آزاد ۳۶۰ درجه با ماوس یا اهرم راست · شلیک با کلیک چپ، <strong className="font-mono text-[#181C26]">Space</strong> یا لمس · ریلود با{' '}
           <strong className="font-mono text-[#181C26]">R</strong>
         </p>
         <button

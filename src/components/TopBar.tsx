@@ -9,10 +9,11 @@ interface TopBarProps {
 }
 
 const NAV_TABS: { id: StudioTab; label: string }[] = [
-  { id: 'turntable', label: 'پیش‌نمایش ۸ جهت' },
+  { id: 'turntable', label: '۸ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
-  { id: 'enemies', label: 'دشمنان (۵۰ مدل)' },
-  { id: 'bosses', label: 'باس‌های اژدها (۵۰ مدل)' },
+  { id: 'enemies', label: 'دشمنان (۵۰)' },
+  { id: 'bosses', label: 'باس اژدها (۵۰)' },
+  { id: 'maps', label: 'زمین بازی (۱۵۰)' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت انیمیشن' },
   { id: 'export', label: 'خروجی بازی' },
@@ -20,14 +21,14 @@ const NAV_TABS: { id: StudioTab; label: string }[] = [
 
 export function TopBar({ activeTab, onTabChange, onQuickExportZip, exporting }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-8 h-16 px-5 lg:px-7 bg-white border-b border-[#DDE2EA]">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 h-16 px-4 lg:px-6 bg-white border-b border-[#DDE2EA]">
       {/* Zone 1: Single-element brand wordmark */}
-      <span className="text-[17px] font-extrabold tracking-tight text-[#181C26] whitespace-nowrap shrink-0">
+      <span className="text-[16px] font-extrabold tracking-tight text-[#181C26] whitespace-nowrap shrink-0">
         استودیو کاراکتر تاپ‌داون
       </span>
 
       {/* Zone 2: clean single-line navigation tabs */}
-      <nav className="hidden md:flex items-center gap-4 lg:gap-6 overflow-x-auto" aria-label="بخش‌های استودیو">
+      <nav className="hidden md:flex items-center gap-3 lg:gap-5 overflow-x-auto" aria-label="بخش‌های استودیو">
         {NAV_TABS.map((tab) => {
           const active = activeTab === tab.id;
           return (

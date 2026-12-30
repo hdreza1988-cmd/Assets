@@ -4,10 +4,12 @@ import { CustomizerPanel } from './components/CustomizerPanel';
 import { EnemyStudioView } from './components/EnemyStudioView';
 import { ExportView } from './components/ExportView';
 import { InventoryView } from './components/InventoryView';
+import { MapStudioView } from './components/MapStudioView';
 import { PlayableArena } from './components/PlayableArena';
 import { SpriteSheetView } from './components/SpriteSheetView';
 import { TopBar } from './components/TopBar';
 import { TurntableView } from './components/TurntableView';
+import { ARENA_MAPS_DATA } from './data/arenaMaps';
 import {
   BACK_STYLES,
   CHARACTER_PRESETS,
@@ -23,6 +25,7 @@ import {
   SurfaceBg,
 } from './types/character';
 import { EnemyDefinition } from './types/enemy';
+import { ArenaMapDefinition } from './types/map';
 
 const STORAGE_KEY = 'topdown_character_studio_v7';
 const INVENTORIES_STORAGE_KEY = 'topdown_character_inventories_v2';
@@ -60,6 +63,7 @@ const MOBILE_TABS: { id: StudioTab; label: string }[] = [
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان' },
   { id: 'bosses', label: 'باس اژدها' },
+  { id: 'maps', label: 'زمین‌ها' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت' },
   { id: 'export', label: 'خروجی' },
@@ -113,9 +117,15 @@ export default function App() {
   const [surfaceBg, setSurfaceBg] = useState<SurfaceBg>('checker');
   const [exporting, setExporting] = useState(false);
   const [arenaSpawnEnemy, setArenaSpawnEnemy] = useState<EnemyDefinition | null>(null);
+  const [selectedArenaMap, setSelectedArenaMap] = useState<ArenaMapDefinition>(ARENA_MAPS_DATA[0]);
 
   const handleFightEnemyInArena = (enemy: EnemyDefinition) => {
     setArenaSpawnEnemy(enemy);
+    setActiveTab('arena');
+  };
+
+  const handleSelectMapForArena = (map: ArenaMapDefinition) => {
+    setSelectedArenaMap(map);
     setActiveTab('arena');
   };
 
@@ -254,7 +264,7 @@ export default function App() {
 
       {/* Main Studio Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {activeTab !== 'enemies' && activeTab !== 'bosses' && (
+        {activeTab !== 'enemies' && activeTab !== 'bosses' && activeTab !== 'maps' && (
           <CustomizerPanel
             config={config}
             cellSize={cellSize}
@@ -299,11 +309,20 @@ export default function App() {
           <BossStudioView onSelectForArena={handleFightEnemyInArena} />
         )}
 
+        {activeTab === 'maps' && (
+          <MapStudioView
+            activeMapId={selectedArenaMap.id}
+            onSelectForArena={handleSelectMapForArena}
+          />
+        )}
+
         {activeTab === 'arena' && (
           <PlayableArena
             config={config}
             spawnEnemyDef={arenaSpawnEnemy}
             onClearSpawnDef={() => setArenaSpawnEnemy(null)}
+            activeMap={selectedArenaMap}
+            onSelectMap={setSelectedArenaMap}
           />
         )}
 
