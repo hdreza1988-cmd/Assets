@@ -1,0 +1,6 @@
+{
+  "name": "استودیو کاراکتر تاپ‌داون",
+  "description": "طراحی و خروجی اسپرایت‌شیت ۸ جهت کاراکتر کارتونی با دوربین ۹۰ درجه از بالا شامل انیمیشن‌های ایستادن، حرکت، شلیک، ریلود، ضربه و مرگ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

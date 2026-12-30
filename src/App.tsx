@@ -1,0 +1,293 @@
+import { useEffect, useState } from 'react';
+import { CustomizerPanel } from './components/CustomizerPanel';
+import { ExportView } from './components/ExportView';
+import { InventoryView } from './components/InventoryView';
+import { PlayableArena } from './components/PlayableArena';
+import { SpriteSheetView } from './components/SpriteSheetView';
+import { TopBar } from './components/TopBar';
+import { TurntableView } from './components/TurntableView';
+import {
+  BACK_STYLES,
+  CHARACTER_PRESETS,
+  HEAD_STYLES,
+} from './data/presets';
+import { getWeaponsForOwner } from './data/weapons';
+import { downloadCompleteZipBundle } from './engine/spriteExport';
+import {
+  AnimationState,
+  CellSize,
+  CharacterConfig,
+  StudioTab,
+  SurfaceBg,
+} from './types/character';
+
+const STORAGE_KEY = 'topdown_character_studio_v7';
+const INVENTORIES_STORAGE_KEY = 'topdown_character_inventories_v2';
+
+const VALID_GUN_STYLES = new Set([
+  'plasma',
+  'railgun',
+  'crystal',
+  'prism',
+  'phoenix',
+  'dragon',
+  'alchemist',
+  'gatling',
+  'sniper',
+  'shotgun',
+  'smg',
+  'revolver',
+  'twin_blaster',
+  'frost_cannon',
+  'star_rifle',
+  'tesla_gun',
+]);
+
+const RANDOM_PALETTES = [
+  { suit: '#3558C8', trim: '#F6C453', head: '#F4F7FC', visor: '#54E8FF', energy: '#4EEBFF', pack: '#7BE8FF' },
+  { suit: '#D95338', trim: '#F5C45E', head: '#F06A3B', visor: '#FFE074', energy: '#FFAA3B', pack: '#7C4B3B' },
+  { suit: '#23856D', trim: '#F0AE4A', head: '#5B3782', visor: '#7EF5B1', energy: '#5CFFAE', pack: '#7C3E66' },
+  { suit: '#634A94', trim: '#E2A85E', head: '#382F4B', visor: '#FF6B91', energy: '#FF6BB0', pack: '#9C6B3C' },
+  { suit: '#E85D2A', trim: '#253237', head: '#F4F1DE', visor: '#00C2D1', energy: '#FFB703', pack: '#6B705C' },
+  { suit: '#2E6BD6', trim: '#F4B942', head: '#EEF2F7', visor: '#27D7FF', energy: '#2EE6FF', pack: '#495670' },
+];
+
+const MOBILE_TABS: { id: StudioTab; label: string }[] = [
+  { id: 'turntable', label: '۸ جهت' },
+  { id: 'inventory', label: 'اینونتوری' },
+  { id: 'arena', label: 'تست زنده' },
+  { id: 'sheets', label: 'شیت' },
+  { id: 'export', label: 'خروجی' },
+];
+
+function loadInitialConfig(): CharacterConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CharacterConfig;
+      if (
+        parsed &&
+        parsed.suitColor &&
+        parsed.headStyle &&
+        parsed.weaponStyle &&
+        VALID_GUN_STYLES.has(parsed.weaponStyle)
+      ) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...CHARACTER_PRESETS[0].config };
+}
+
+function loadInitialInventories(): Record<string, CharacterConfig> {
+  try {
+    const raw = localStorage.getItem(INVENTORIES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, CharacterConfig>;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+export default function App() {
+  const [config, setConfig] = useState<CharacterConfig>(loadInitialConfig);
+  const [inventoriesByOwner, setInventoriesByOwner] = useState<Record<string, CharacterConfig>>(
+    loadInitialInventories
+  );
+  const [cellSize, setCellSize] = useState<CellSize>(128);
+  const [activeTab, setActiveTab] = useState<StudioTab>('turntable');
+  const [activeAnim, setActiveAnim] = useState<AnimationState>('reload');
+  const [activeDir, setActiveDir] = useState<number>(1); // SE looks awesome as initial hero angle!
+  const [surfaceBg, setSurfaceBg] = useState<SurfaceBg>('checker');
+  const [exporting, setExporting] = useState(false);
+
+  const activeOwnerId =
+    config.id !== 'custom'
+      ? config.id
+      : config.weaponOwnerId ?? CHARACTER_PRESETS[0].id;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // ignore storage errors
+    }
+  }, [config]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(INVENTORIES_STORAGE_KEY, JSON.stringify(inventoriesByOwner));
+    } catch {
+      // ignore storage errors
+    }
+  }, [inventoriesByOwner]);
+
+  const handleUpdateConfig = (next: CharacterConfig) => {
+    setConfig(next);
+    const owner =
+      next.id !== 'custom'
+        ? next.id
+        : next.weaponOwnerId ?? activeOwnerId;
+    setInventoriesByOwner((prev) => ({
+      ...prev,
+      [owner]: next,
+    }));
+  };
+
+  const handleSelectPreset = (presetId: string) => {
+    const savedLoadout = inventoriesByOwner[presetId];
+    if (savedLoadout) {
+      setConfig({ ...savedLoadout });
+      return;
+    }
+    const found = CHARACTER_PRESETS.find((p) => p.id === presetId);
+    if (found) {
+      setConfig({ ...found.config });
+    }
+  };
+
+  const handleResetCharacterInventory = (ownerId: string) => {
+    const found = CHARACTER_PRESETS.find((p) => p.id === ownerId);
+    if (!found) return;
+    const fresh = { ...found.config };
+    setInventoriesByOwner((prev) => ({
+      ...prev,
+      [ownerId]: fresh,
+    }));
+    setConfig(fresh);
+  };
+
+  const handleRandomize = () => {
+    const pal = RANDOM_PALETTES[Math.floor(Math.random() * RANDOM_PALETTES.length)];
+    const headStyle = HEAD_STYLES[Math.floor(Math.random() * HEAD_STYLES.length)].id;
+    const backStyle = BACK_STYLES[Math.floor(Math.random() * BACK_STYLES.length)].id;
+    const ownerId =
+      config.weaponOwnerId ?? (config.id !== 'custom' ? config.id : 'celestial');
+    const pool = getWeaponsForOwner(ownerId);
+    const wp = pool[Math.floor(Math.random() * pool.length)];
+
+    handleUpdateConfig({
+      ...config,
+      id: 'custom',
+      name: 'کاراکتر سفارشی',
+      suitColor: pal.suit,
+      trimColor: pal.trim,
+      headColor: pal.head,
+      visorColor: pal.visor,
+      packColor: pal.pack,
+      headStyle,
+      backStyle,
+      weaponOwnerId: wp.ownerId,
+      weaponId: wp.id,
+      weaponStyle: wp.shape,
+      weaponMod: wp.mod,
+      shotStyle: wp.shotStyle,
+      weaponBodyColor: wp.bodyColor,
+      weaponTrimColor: wp.trimColor,
+      energyColor: wp.energyColor,
+      showAura: Math.random() > 0.3,
+      showCompanion: Math.random() > 0.35,
+    });
+  };
+
+  const handleReset = () => {
+    handleResetCharacterInventory(CHARACTER_PRESETS[0].id);
+  };
+
+  const handleQuickExportZip = async () => {
+    try {
+      setExporting(true);
+      await downloadCompleteZipBundle(config, cellSize);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-[#181C26]">
+      <TopBar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onQuickExportZip={handleQuickExportZip}
+        exporting={exporting}
+      />
+
+      {/* Mobile tab bar */}
+      <nav
+        className="flex md:hidden items-center gap-1 px-3 py-2 bg-white border-b border-[#DDE2EA] overflow-x-auto"
+        aria-label="بخش‌های استودیو"
+      >
+        {MOBILE_TABS.map((t) => {
+          const active = activeTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                active ? 'bg-[#E85D2A] text-white' : 'text-[#5A6275] hover:bg-[#F4F6F9]'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Main Studio Workspace */}
+      <main className="flex-1 flex flex-col lg:flex-row min-h-0">
+        <CustomizerPanel
+          config={config}
+          cellSize={cellSize}
+          onChange={handleUpdateConfig}
+          onCellSizeChange={setCellSize}
+          onSelectPreset={handleSelectPreset}
+          onRandomize={handleRandomize}
+          onReset={handleReset}
+        />
+
+        {activeTab === 'turntable' && (
+          <TurntableView
+            config={config}
+            cellSize={cellSize}
+            activeAnim={activeAnim}
+            onAnimChange={setActiveAnim}
+            activeDir={activeDir}
+            onDirChange={setActiveDir}
+            surfaceBg={surfaceBg}
+            onSurfaceBgChange={setSurfaceBg}
+          />
+        )}
+
+        {activeTab === 'inventory' && (
+          <div className="flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto">
+            <InventoryView
+              config={config}
+              activeOwnerId={activeOwnerId}
+              onSelectCharacterInventory={handleSelectPreset}
+              onChange={handleUpdateConfig}
+              onResetCharacterInventory={handleResetCharacterInventory}
+            />
+          </div>
+        )}
+
+        {activeTab === 'arena' && <PlayableArena config={config} />}
+
+        {activeTab === 'sheets' && (
+          <SpriteSheetView config={config} cellSize={cellSize} />
+        )}
+
+        {activeTab === 'export' && (
+          <ExportView config={config} cellSize={cellSize} />
+        )}
+      </main>
+    </div>
+  );
+}
