@@ -1,4 +1,12 @@
-import { PresetWeapon, ShotStyle, WeaponMod, WeaponStyle } from '../types/character';
+import {
+  CharacterConfig,
+  PresetWeapon,
+  ShotStyle,
+  WeaponMod,
+  WeaponSpecialEffect,
+  WeaponStats,
+  WeaponStyle,
+} from '../types/character';
 
 export const SHOT_STYLE_LABELS: Record<ShotStyle, string> = {
   single_bolt: 'تک‌تیر تیز',
@@ -217,6 +225,354 @@ const RAW_CHARACTER_ARSENALS: Record<string, WeaponBlueprint[]> = {
   ],
 };
 
+interface BaseShapeProfile {
+  damage: number;
+  fireRate: number;
+  reloadTime: number;
+  magazineSize: number;
+  bulletSpeed: number;
+  critChance: number;
+  rangeSec: number;
+  pierceCount: number;
+  special: WeaponSpecialEffect;
+  specialLabelFa: string;
+}
+
+const SHAPE_PROFILES: Record<WeaponStyle, BaseShapeProfile> = {
+  sniper: {
+    damage: 64,
+    fireRate: 1.35,
+    reloadTime: 1.75,
+    magazineSize: 6,
+    bulletSpeed: 920,
+    critChance: 32,
+    rangeSec: 1.45,
+    pierceCount: 2,
+    special: 'piercing',
+    specialLabelFa: 'نفوذ زره · شانس کریتیکال بالا',
+  },
+  railgun: {
+    damage: 68,
+    fireRate: 1.45,
+    reloadTime: 1.65,
+    magazineSize: 7,
+    bulletSpeed: 960,
+    critChance: 24,
+    rangeSec: 1.35,
+    pierceCount: 3,
+    special: 'piercing',
+    specialLabelFa: 'پرتو الکترومغناطیس نافذ (۳ هدف)',
+  },
+  shotgun: {
+    damage: 54,
+    fireRate: 1.85,
+    reloadTime: 1.55,
+    magazineSize: 7,
+    bulletSpeed: 540,
+    critChance: 14,
+    rangeSec: 0.95,
+    pierceCount: 0,
+    special: 'knockback',
+    specialLabelFa: 'پخش ساچمه سنگین و پس‌زننده',
+  },
+  gatling: {
+    damage: 14,
+    fireRate: 8.4,
+    reloadTime: 2.15,
+    magazineSize: 36,
+    bulletSpeed: 610,
+    critChance: 10,
+    rangeSec: 1.2,
+    pierceCount: 0,
+    special: 'knockback',
+    specialLabelFa: 'رگبار بی‌وقفه با خشاب عظیم',
+  },
+  smg: {
+    damage: 16,
+    fireRate: 6.7,
+    reloadTime: 0.85,
+    magazineSize: 26,
+    bulletSpeed: 620,
+    critChance: 15,
+    rangeSec: 1.15,
+    pierceCount: 0,
+    special: 'crit',
+    specialLabelFa: 'ریلود برق‌آسا و شلیک سریع',
+  },
+  revolver: {
+    damage: 42,
+    fireRate: 2.55,
+    reloadTime: 1.15,
+    magazineSize: 6,
+    bulletSpeed: 680,
+    critChance: 28,
+    rangeSec: 1.3,
+    pierceCount: 0,
+    special: 'crit',
+    specialLabelFa: 'تک‌ضربه کالیبر بالا و مرگبار',
+  },
+  twin_blaster: {
+    damage: 38,
+    fireRate: 3.9,
+    reloadTime: 1.12,
+    magazineSize: 18,
+    bulletSpeed: 620,
+    critChance: 16,
+    rangeSec: 1.25,
+    pierceCount: 0,
+    special: 'shock',
+    specialLabelFa: 'دوتایی موازی با تخلیه پلاسما',
+  },
+  frost_cannon: {
+    damage: 36,
+    fireRate: 2.5,
+    reloadTime: 1.38,
+    magazineSize: 12,
+    bulletSpeed: 540,
+    critChance: 14,
+    rangeSec: 1.3,
+    pierceCount: 0,
+    special: 'frost',
+    specialLabelFa: 'انجماد و کاهش ۴۲٪ سرعت دشمن',
+  },
+  tesla_gun: {
+    damage: 29,
+    fireRate: 4.15,
+    reloadTime: 1.18,
+    magazineSize: 16,
+    bulletSpeed: 590,
+    critChance: 18,
+    rangeSec: 1.25,
+    pierceCount: 0,
+    special: 'shock',
+    specialLabelFa: 'رعد زنجیره‌ای به دشمن مجاور',
+  },
+  phoenix: {
+    damage: 39,
+    fireRate: 3.15,
+    reloadTime: 1.22,
+    magazineSize: 14,
+    bulletSpeed: 560,
+    critChance: 19,
+    rangeSec: 1.15,
+    pierceCount: 0,
+    special: 'burn',
+    specialLabelFa: 'شعله ماندگار و آسیب سوختگی',
+  },
+  dragon: {
+    damage: 44,
+    fireRate: 2.7,
+    reloadTime: 1.45,
+    magazineSize: 12,
+    bulletSpeed: 530,
+    critChance: 17,
+    rangeSec: 1.1,
+    pierceCount: 0,
+    special: 'burn',
+    specialLabelFa: 'نفس آتشین سنگین و سوزان',
+  },
+  alchemist: {
+    damage: 40,
+    fireRate: 2.55,
+    reloadTime: 1.28,
+    magazineSize: 11,
+    bulletSpeed: 440,
+    critChance: 16,
+    rangeSec: 1.6,
+    pierceCount: 0,
+    special: 'vampiric',
+    specialLabelFa: 'جذب جان و انفجار کیمیایی',
+  },
+  crystal: {
+    damage: 34,
+    fireRate: 3.65,
+    reloadTime: 1.08,
+    magazineSize: 15,
+    bulletSpeed: 640,
+    critChance: 22,
+    rangeSec: 1.35,
+    pierceCount: 1,
+    special: 'piercing',
+    specialLabelFa: 'تراشه بلورین برنده و دقیق',
+  },
+  prism: {
+    damage: 32,
+    fireRate: 3.95,
+    reloadTime: 1.06,
+    magazineSize: 16,
+    bulletSpeed: 610,
+    critChance: 21,
+    rangeSec: 1.35,
+    pierceCount: 0,
+    special: 'vampiric',
+    specialLabelFa: 'بازتاب نور و بازیابی سلامتی',
+  },
+  star_rifle: {
+    damage: 29,
+    fireRate: 4.55,
+    reloadTime: 1.02,
+    magazineSize: 20,
+    bulletSpeed: 630,
+    critChance: 20,
+    rangeSec: 1.35,
+    pierceCount: 0,
+    special: 'crit',
+    specialLabelFa: 'کارباین کیهانی خوش‌دست و دقیق',
+  },
+  plasma: {
+    damage: 27,
+    fireRate: 4.95,
+    reloadTime: 0.94,
+    magazineSize: 22,
+    bulletSpeed: 620,
+    critChance: 16,
+    rangeSec: 1.3,
+    pierceCount: 0,
+    special: 'shock',
+    specialLabelFa: 'پلاسمای پایدار با بار الکتریکی',
+  },
+};
+
+const SPECIAL_LABELS: Record<WeaponSpecialEffect, string> = {
+  none: 'شلیک متعادل استاندارد',
+  piercing: 'عبور گلوله از چند دشمن',
+  burn: 'آتش ماندگار و سوختگی پیوسته',
+  frost: 'انجماد و کندکردن ۴۲٪ دشمن',
+  shock: 'جرقه زنجیره‌ای به هدف مجاور',
+  crit: 'شانس بالای ضربه بحرانی (۱.۷۵×)',
+  vampiric: 'جذب جان هنگام اصابت و شکست دشمن',
+  knockback: 'موج ضربه و پس‌زدن دشمنان',
+};
+
+function hashWeaponSeed(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function buildWeaponStats(
+  shape: WeaponStyle,
+  mod: WeaponMod,
+  shotStyle: ShotStyle,
+  seedKey: string,
+  indexOneBased = 1
+): WeaponStats {
+  const base = SHAPE_PROFILES[shape];
+  const h = hashWeaponSeed(seedKey);
+
+  // Subtle unique tuning per weapon (-7% to +11%) + slight mastery progression across #01..#20
+  const tierFactor = 1 + ((indexOneBased - 1) / 19) * 0.06;
+  const dmgVar = 0.93 + ((h % 19) / 100);
+  const rateVar = 0.93 + (((h >> 5) % 17) / 100);
+  const reloadVar = 0.92 + (((h >> 10) % 16) / 100);
+  const magVar = (((h >> 15) % 5) - 2); // -2..+2 rounds variation
+
+  let damage = base.damage * dmgVar * tierFactor;
+  let fireRate = base.fireRate * rateVar;
+  let reloadTime = base.reloadTime * reloadVar;
+  let magazineSize = base.magazineSize + magVar;
+  let bulletSpeed = base.bulletSpeed;
+  let critChance = base.critChance + ((h >> 19) % 7) - 2;
+  let rangeSec = base.rangeSec;
+  let pierceCount = base.pierceCount;
+  let special: WeaponSpecialEffect = base.special;
+
+  // Pellets & projectile adjustments from ShotStyle
+  let pellets = 1;
+  if (shotStyle === 'triple_fan') {
+    pellets = shape === 'shotgun' && (h % 3 === 0) ? 5 : 3;
+    damage *= 1.14;
+    fireRate *= 0.88;
+    rangeSec *= 0.88;
+  } else if (shotStyle === 'twin_parallel') {
+    pellets = 2;
+    damage *= 1.08;
+    fireRate *= 0.96;
+  } else if (shotStyle === 'flame_wave') {
+    pellets = 2;
+    damage *= 1.06;
+    bulletSpeed *= 0.88;
+    rangeSec = Math.min(rangeSec, 1.05);
+    if (special === 'none' || special === 'crit') special = 'burn';
+  } else if (shotStyle === 'homing_spark') {
+    pellets = 2;
+    damage *= 1.04;
+    if (special === 'none' || special === 'crit') special = 'shock';
+  } else if (shotStyle === 'piercing_beam') {
+    pierceCount = Math.max(pierceCount, 2);
+    bulletSpeed = Math.max(bulletSpeed, 840);
+    damage *= 1.1;
+    fireRate *= 0.9;
+    special = 'piercing';
+  } else if (shotStyle === 'bubble_orb') {
+    bulletSpeed *= 0.78;
+    rangeSec *= 1.25;
+    damage *= 1.08;
+  } else if (shotStyle === 'shuriken_spin') {
+    fireRate *= 1.08;
+    critChance += 5;
+  } else if (shotStyle === 'crescent_slash') {
+    damage *= 1.05;
+    pierceCount = Math.max(pierceCount, 1);
+  } else if (shotStyle === 'star_nova') {
+    critChance += 6;
+    damage *= 1.04;
+  }
+
+  // Attachment Mod adjustments
+  if (mod === 'scope') {
+    bulletSpeed *= 1.14;
+    rangeSec *= 1.12;
+    critChance += 6;
+  } else if (mod === 'wings') {
+    reloadTime *= 0.84;
+    fireRate *= 1.06;
+  } else if (mod === 'orb') {
+    damage *= 1.1;
+    critChance += 6;
+  } else if (mod === 'spikes') {
+    damage *= 1.14;
+    if (special === 'none') special = 'knockback';
+  } else if (mod === 'halo') {
+    magazineSize = Math.round(magazineSize * 1.2);
+    fireRate *= 1.08;
+  }
+
+  // Clamp and round cleanly
+  const finalDamage = Math.max(10, Math.round(damage));
+  const finalFireRate = Math.max(1.0, Math.min(10.5, Number(fireRate.toFixed(1))));
+  const finalReload = Math.max(0.65, Math.min(2.6, Number(reloadTime.toFixed(2))));
+  const finalMag = Math.max(4, Math.min(48, Math.round(magazineSize)));
+  const finalSpeed = Math.max(360, Math.min(1080, Math.round(bulletSpeed / 10) * 10));
+  const finalCrit = Math.max(5, Math.min(48, Math.round(critChance)));
+  const finalRange = Math.max(0.85, Math.min(1.9, Number(rangeSec.toFixed(2))));
+
+  const dps = finalDamage * finalFireRate * (1 + (finalCrit / 100) * 0.75);
+  const sustainBoost = Math.min(1.18, 0.9 + finalMag / 60 - finalReload * 0.08);
+  const powerRating = Math.max(48, Math.min(99, Math.round((dps * sustainBoost) / 2.25 + 24)));
+
+  const specialLabelFa =
+    special === base.special ? base.specialLabelFa : SPECIAL_LABELS[special];
+
+  return {
+    damage: finalDamage,
+    fireRate: finalFireRate,
+    reloadTime: finalReload,
+    magazineSize: finalMag,
+    bulletSpeed: finalSpeed,
+    critChance: finalCrit,
+    rangeSec: finalRange,
+    pellets,
+    pierceCount,
+    special,
+    specialLabelFa,
+    powerRating,
+  };
+}
+
 export const CHARACTER_WEAPONS: Record<string, PresetWeapon[]> = Object.fromEntries(
   Object.entries(RAW_CHARACTER_ARSENALS).map(([ownerId, list]) => [
     ownerId,
@@ -232,6 +588,7 @@ export const CHARACTER_WEAPONS: Record<string, PresetWeapon[]> = Object.fromEntr
       bodyColor: bp.body,
       trimColor: bp.trim,
       energyColor: bp.energy,
+      stats: buildWeaponStats(bp.shape, bp.mod, bp.shot, `${ownerId}:${idx + 1}:${bp.nameFa}`, idx + 1),
     })),
   ])
 );
@@ -250,4 +607,31 @@ export function findWeaponById(weaponId?: string): PresetWeapon | undefined {
     if (match) return match;
   }
   return undefined;
+}
+
+export function getEffectiveWeaponStats(config: CharacterConfig): {
+  weapon?: PresetWeapon;
+  nameFa: string;
+  stats: WeaponStats;
+} {
+  const found = findWeaponById(config.weaponId);
+  if (
+    found &&
+    found.shape === config.weaponStyle &&
+    found.mod === (config.weaponMod ?? 'none')
+  ) {
+    return {
+      weapon: found,
+      nameFa: found.nameFa,
+      stats: found.stats,
+    };
+  }
+  const style = config.weaponStyle;
+  const mod = config.weaponMod ?? 'none';
+  const shot = config.shotStyle ?? 'single_bolt';
+  return {
+    weapon: found,
+    nameFa: found?.nameFa ?? 'سلاح سفارشی',
+    stats: buildWeaponStats(style, mod, shot, `custom:${style}:${mod}:${shot}`, 10),
+  };
 }

@@ -3,6 +3,7 @@ import { Check, RotateCcw, RotateCw } from 'lucide-react';
 import {
   applyEquipmentToConfig,
   EQUIPMENT_SLOT_META,
+  getAggregatedEquipmentBonuses,
   getEquipmentBySlotForOwner,
   getEquipmentForOwner,
   RARITY_MAP,
@@ -10,7 +11,7 @@ import {
 } from '../data/equipment';
 import { ANIMATION_MAP, CHARACTER_PRESETS, DIRECTIONS } from '../data/presets';
 import { getWeaponsForOwner } from '../data/weapons';
-import { drawCharacterFrame } from '../engine/renderer';
+import { drawCharacterFrame, drawWeaponIcon } from '../engine/renderer';
 import {
   AnimationState,
   CharacterConfig,
@@ -18,6 +19,8 @@ import {
   EquipmentSlot,
   PresetEquipment,
   PresetWeapon,
+  WeaponMod,
+  WeaponStyle,
 } from '../types/character';
 
 interface InventoryViewProps {
@@ -106,7 +109,7 @@ function GearSvgIcon({
   accent,
   rarity,
 }: {
-  slot: EquipmentSlot | 'weapon';
+  slot: EquipmentSlot;
   primary: string;
   secondary: string;
   accent: string;
@@ -114,7 +117,7 @@ function GearSvgIcon({
 }) {
   return (
     <svg viewBox="0 0 40 40" className="w-9 h-9 shrink-0" aria-hidden="true">
-      {slot !== 'weapon' && <RarityCrestPattern rarity={rarity} />}
+      <RarityCrestPattern rarity={rarity} />
       {slot === 'hat' && (
         <>
           <circle cx="20" cy="21" r="11" fill={primary} stroke="#1E2233" strokeWidth="1.7" />
@@ -177,16 +180,58 @@ function GearSvgIcon({
           <circle cx="13.2" cy="24.2" r="1.7" fill={accent} />
         </>
       )}
-      {slot === 'weapon' && (
-        <>
-          <rect x="6" y="15" width="21" height="8" rx="3" fill={primary} stroke="#1E2233" strokeWidth="1.7" />
-          <rect x="25" y="16.5" width="10" height="5" rx="2" fill={secondary} stroke="#1E2233" strokeWidth="1.5" />
-          <path d="M10 23 L8 30 L13 30 L15 23 Z" fill={secondary} stroke="#1E2233" strokeWidth="1.4" />
-          <circle cx="19" cy="19" r="2.4" fill={accent} />
-          <circle cx="34.5" cy="19" r="2.1" fill={accent} />
-        </>
-      )}
     </svg>
+  );
+}
+
+function WeaponPreviewCanvas({
+  shape,
+  mod,
+  bodyColor,
+  trimColor,
+  energyColor,
+  outlineColor,
+  size = 'md',
+}: {
+  shape: WeaponStyle;
+  mod: WeaponMod;
+  bodyColor: string;
+  trimColor: string;
+  energyColor: string;
+  outlineColor?: string;
+  size?: 'sm' | 'md';
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const w = size === 'sm' ? 52 : 62;
+  const h = size === 'sm' ? 38 : 44;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawWeaponIcon(ctx, w, h, {
+      weaponStyle: shape,
+      weaponMod: mod,
+      bodyColor,
+      trimColor,
+      energyColor,
+      outlineColor,
+    });
+  }, [shape, mod, bodyColor, trimColor, energyColor, outlineColor, w, h]);
+
+  return (
+    <div
+      className="shrink-0 rounded-lg bg-[#EDF2F8] border border-[#DCE3EE] flex items-center justify-center overflow-hidden"
+      style={{ width: w, height: h }}
+      aria-hidden="true"
+    >
+      <canvas ref={canvasRef} style={{ width: w, height: h }} className="block" />
+    </div>
   );
 }
 
@@ -215,6 +260,7 @@ export function InventoryView({
 
   const equippedWeapon =
     weapons.find((w) => w.id === config.weaponId) ?? weapons[0];
+  const gearBonuses = getAggregatedEquipmentBonuses(config);
 
   const getEquippedForSlot = (slot: EquipmentSlot): PresetEquipment => {
     const slotList = getEquipmentBySlotForOwner(ownerPreset.id, slot);
@@ -467,11 +513,14 @@ export function InventoryView({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <GearSvgIcon
-                    slot="weapon"
-                    primary={equippedWeapon.bodyColor}
-                    secondary={equippedWeapon.trimColor}
-                    accent={equippedWeapon.energyColor}
+                  <WeaponPreviewCanvas
+                    shape={equippedWeapon.shape}
+                    mod={equippedWeapon.mod}
+                    bodyColor={equippedWeapon.bodyColor}
+                    trimColor={equippedWeapon.trimColor}
+                    energyColor={equippedWeapon.energyColor}
+                    outlineColor={config.outlineColor}
+                    size="sm"
                   />
                   <div className="min-w-0">
                     <div className="text-[11px] text-[#6D7688]">سلاح فعال · {equippedWeapon.shotLabelFa}</div>
@@ -518,6 +567,11 @@ export function InventoryView({
                           </span>
                         </div>
                         <div className="text-xs font-bold text-[#181C26] truncate">{eq.nameFa}</div>
+                        <div className="text-[10px] text-[#5A6275] truncate tabular-nums">
+                          زره +{eq.stats.armor} · جان +{eq.stats.maxHpBonus}
+                          {eq.stats.moveSpeedPct > 0 ? ` · سرعت +${eq.stats.moveSpeedPct}%` : ''}
+                          {eq.stats.attackPowerPct > 0 ? ` · قدرت +${eq.stats.attackPowerPct}%` : ''}
+                        </div>
                       </div>
                     </div>
                     <span
@@ -530,6 +584,159 @@ export function InventoryView({
                 );
               })}
             </div>
+          </div>
+
+          {/* Active Weapon Combat Stats Breakdown */}
+          <div className="rounded-lg border border-[#E5E9F0] bg-[#FAFBFD] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#181C26]">مشخصات رزمی سلاح فعال</span>
+              <span className="font-mono tabular-nums text-[11px] font-extrabold text-[#E85D2A]">
+                قدرت کل {equippedWeapon.stats.powerRating}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-[11px]">
+              <div>
+                <div className="flex items-center justify-between text-[#4D5566] mb-0.5">
+                  <span>قدرت شلیک</span>
+                  <span className="font-mono tabular-nums font-bold text-[#181C26]">
+                    {equippedWeapon.stats.damage}
+                    {equippedWeapon.stats.pellets > 1
+                      ? ` (${Math.round(equippedWeapon.stats.damage / equippedWeapon.stats.pellets)}×${equippedWeapon.stats.pellets})`
+                      : ''}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#E5E9F0] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#E85D2A]"
+                    style={{ width: `${Math.min(100, Math.round((equippedWeapon.stats.damage / 80) * 100))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[#4D5566] mb-0.5">
+                  <span>سرعت شلیک</span>
+                  <span className="font-mono tabular-nums font-bold text-[#181C26]">
+                    {equippedWeapon.stats.fireRate} تیر/ثانیه
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#E5E9F0] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#2563EB]"
+                    style={{ width: `${Math.min(100, Math.round((equippedWeapon.stats.fireRate / 10) * 100))}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[#4D5566] mb-0.5">
+                  <span>سرعت لودینگ (ریلود)</span>
+                  <span className="font-mono tabular-nums font-bold text-[#181C26]">
+                    {equippedWeapon.stats.reloadTime} ثانیه
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[#E5E9F0] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#16A34A]"
+                    style={{
+                      width: `${Math.max(18, Math.min(100, Math.round(((2.5 - equippedWeapon.stats.reloadTime) / 1.85) * 100)))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[#E5E9F0] text-center">
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">خشاب</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                  {equippedWeapon.stats.magazineSize} تیر
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">کریتیکال</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                  {equippedWeapon.stats.critChance}%
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">سرعت تیر</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                  {equippedWeapon.stats.bulletSpeed}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[11px] font-semibold text-[#B44118] bg-[#E85D2A]/[0.08] rounded-md px-2.5 py-1.5">
+              ویژگی خاص: {equippedWeapon.stats.specialLabelFa}
+            </div>
+          </div>
+
+          {/* Aggregated Active Equipment Bonuses */}
+          <div className="rounded-lg border border-[#E5E9F0] bg-[#FAFBFD] p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#181C26]">مجموع خواص تجهیزات فعال</span>
+              <span className="font-mono tabular-nums text-[11px] font-extrabold text-[#2563EB]">
+                میانگین PWR {gearBonuses.gearPowerRating}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">زره کل</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                  +{gearBonuses.totalArmor}
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">افزایش جان</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#16A34A]">
+                  +{gearBonuses.totalMaxHpBonus} HP
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">سرعت حرکت</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#2563EB]">
+                  +{gearBonuses.totalMoveSpeedPct}%
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">تقویت قدرت</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#E85D2A]">
+                  +{gearBonuses.totalAttackPowerPct}%
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">سرعت ریلود</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#7E22CE]">
+                  +{gearBonuses.totalReloadSpeedPct}%
+                </div>
+              </div>
+              <div className="rounded bg-white px-1.5 py-1 border border-[#ECEFF4]">
+                <div className="text-[10px] text-[#6D7688]">شانس کریت</div>
+                <div className="text-[11px] font-mono tabular-nums font-bold text-[#B45309]">
+                  +{gearBonuses.totalCritBonusPct}%
+                </div>
+              </div>
+            </div>
+
+            {gearBonuses.activeTraitsFa.length > 0 ? (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {gearBonuses.activeTraitsFa.map((tr, i) => (
+                  <span
+                    key={`${tr}-${i}`}
+                    className="text-[10px] font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] rounded px-2 py-0.5"
+                  >
+                    {tr}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[11px] text-[#6D7688]">
+                تجهیزات سطح غیرمعمولی به بالا دارای ویژگی‌های ویژه فعال هستند.
+              </div>
+            )}
           </div>
         </section>
 
@@ -712,6 +919,61 @@ export function InventoryView({
                             </div>
                           </div>
 
+                          {/* Equipment Stat Chips */}
+                          <div className="grid grid-cols-2 gap-1 w-full text-center">
+                            <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                              <span className="text-[9px] text-[#6D7688]">زره </span>
+                              <span className="text-[10px] font-mono tabular-nums font-bold text-[#181C26]">
+                                +{item.stats.armor}
+                              </span>
+                            </div>
+                            <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                              <span className="text-[9px] text-[#6D7688]">جان </span>
+                              <span className="text-[10px] font-mono tabular-nums font-bold text-[#16A34A]">
+                                +{item.stats.maxHpBonus}
+                              </span>
+                            </div>
+                            {item.stats.attackPowerPct > 0 && (
+                              <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                                <span className="text-[9px] text-[#6D7688]">قدرت </span>
+                                <span className="text-[10px] font-mono tabular-nums font-bold text-[#E85D2A]">
+                                  +{item.stats.attackPowerPct}%
+                                </span>
+                              </div>
+                            )}
+                            {item.stats.moveSpeedPct > 0 && (
+                              <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                                <span className="text-[9px] text-[#6D7688]">سرعت </span>
+                                <span className="text-[10px] font-mono tabular-nums font-bold text-[#2563EB]">
+                                  +{item.stats.moveSpeedPct}%
+                                </span>
+                              </div>
+                            )}
+                            {item.stats.reloadSpeedPct > 0 && (
+                              <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                                <span className="text-[9px] text-[#6D7688]">ریلود </span>
+                                <span className="text-[10px] font-mono tabular-nums font-bold text-[#7E22CE]">
+                                  +{item.stats.reloadSpeedPct}%
+                                </span>
+                              </div>
+                            )}
+                            {item.stats.critBonusPct > 0 && (
+                              <div className="rounded bg-white/85 px-1.5 py-0.5 border border-black/5">
+                                <span className="text-[9px] text-[#6D7688]">کریت </span>
+                                <span className="text-[10px] font-mono tabular-nums font-bold text-[#B45309]">
+                                  +{item.stats.critBonusPct}%
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div
+                            className="text-[10px] font-semibold truncate w-full px-1.5 py-0.5 rounded bg-white/75"
+                            style={{ color: rMeta.textColor }}
+                          >
+                            {item.stats.specialLabelFa}
+                          </div>
+
                           <div
                             className="flex items-center justify-between gap-2 pt-1.5 border-t w-full"
                             style={{ borderColor: rMeta.borderColor }}
@@ -722,6 +984,9 @@ export function InventoryView({
                             >
                               {isEquipped && <Check className="w-3 h-3" />}
                               <span>{isEquipped ? 'تجهیز شده' : 'انتخاب'}</span>
+                            </span>
+                            <span className="font-mono tabular-nums text-[10px] font-bold text-[#5A6275]">
+                              PWR {item.stats.powerRating}
                             </span>
                             <div className="flex items-center gap-1" aria-hidden="true">
                               <span
@@ -766,56 +1031,95 @@ export function InventoryView({
                         key={wp.id}
                         type="button"
                         onClick={() => handleEquipWeapon(wp)}
-                        className={`flex items-center justify-between gap-2.5 p-2.5 text-right rounded-lg border transition-colors ${
+                        className={`flex flex-col justify-between gap-2 p-2.5 text-right rounded-lg border transition-colors ${
                           isEquipped
-                            ? 'border-[#E85D2A] bg-[#E85D2A]/[0.06]'
+                            ? 'border-[#E85D2A] bg-[#E85D2A]/[0.06] ring-1 ring-[#E85D2A]/25'
                             : 'border-[#E5E9F0] bg-[#FAFBFD] hover:border-[#C5CCD8]'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <GearSvgIcon
-                            slot="weapon"
-                            primary={wp.bodyColor}
-                            secondary={wp.trimColor}
-                            accent={wp.energyColor}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#181C26] truncate">
-                              {wp.nameFa}
+                        <div className="flex items-start justify-between gap-2 w-full">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <WeaponPreviewCanvas
+                              shape={wp.shape}
+                              mod={wp.mod}
+                              bodyColor={wp.bodyColor}
+                              trimColor={wp.trimColor}
+                              energyColor={wp.energyColor}
+                              outlineColor={config.outlineColor}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#181C26] truncate">
+                                {wp.nameFa}
+                              </div>
+                              <div className="text-[11px] text-[#6D7688] mt-0.5 flex items-center gap-1">
+                                <span className="font-mono tabular-nums font-bold">
+                                  #{String(wp.index).padStart(2, '0')}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="truncate">{wp.shotLabelFa}</span>
+                              </div>
                             </div>
-                            <div className="text-[11px] text-[#6D7688] mt-0.5 flex items-center gap-1.5">
-                              <span className="font-mono tabular-nums font-bold">
-                                #{String(wp.index).padStart(2, '0')}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="truncate">{wp.shotLabelFa}</span>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span
+                              className={`text-[11px] font-semibold inline-flex items-center gap-0.5 ${
+                                isEquipped ? 'text-[#E85D2A]' : 'text-[#5A6275]'
+                              }`}
+                            >
+                              {isEquipped && <Check className="w-3 h-3" />}
+                              <span>{isEquipped ? 'فعال' : 'انتخاب'}</span>
+                            </span>
+                            <div className="flex items-center gap-1" aria-hidden="true">
+                              <span
+                                className="w-2 h-2 rounded-full border border-black/15"
+                                style={{ backgroundColor: wp.bodyColor }}
+                              />
+                              <span
+                                className="w-2 h-2 rounded-full border border-black/15"
+                                style={{ backgroundColor: wp.trimColor }}
+                              />
+                              <span
+                                className="w-2 h-2 rounded-full border border-black/15"
+                                style={{ backgroundColor: wp.energyColor }}
+                              />
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex flex-col items-end gap-1.5 shrink-0">
-                          <span
-                            className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
-                              isEquipped ? 'text-[#E85D2A]' : 'text-[#5A6275]'
-                            }`}
-                          >
-                            {isEquipped && <Check className="w-3 h-3" />}
-                            <span>{isEquipped ? 'تجهیز شده' : 'انتخاب'}</span>
-                          </span>
-                          <div className="flex items-center gap-1" aria-hidden="true">
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/15"
-                              style={{ backgroundColor: wp.bodyColor }}
-                            />
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/15"
-                              style={{ backgroundColor: wp.trimColor }}
-                            />
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/15"
-                              style={{ backgroundColor: wp.energyColor }}
-                            />
+                        <div className="grid grid-cols-4 gap-1 w-full text-center">
+                          <div className="rounded bg-white px-1 py-1 border border-[#ECEFF4]">
+                            <div className="text-[9px] text-[#6D7688]">قدرت</div>
+                            <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                              {wp.stats.damage}
+                            </div>
                           </div>
+                          <div className="rounded bg-white px-1 py-1 border border-[#ECEFF4]">
+                            <div className="text-[9px] text-[#6D7688]">شلیک/ث</div>
+                            <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                              {wp.stats.fireRate}
+                            </div>
+                          </div>
+                          <div className="rounded bg-white px-1 py-1 border border-[#ECEFF4]">
+                            <div className="text-[9px] text-[#6D7688]">لودینگ</div>
+                            <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                              {wp.stats.reloadTime}s
+                            </div>
+                          </div>
+                          <div className="rounded bg-white px-1 py-1 border border-[#ECEFF4]">
+                            <div className="text-[9px] text-[#6D7688]">خشاب</div>
+                            <div className="text-[11px] font-mono tabular-nums font-bold text-[#181C26]">
+                              {wp.stats.magazineSize}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECEFF4] w-full text-[10px]">
+                          <span className="text-[#5A6275] truncate">{wp.stats.specialLabelFa}</span>
+                          <span className="font-mono tabular-nums font-bold text-[#E85D2A] shrink-0">
+                            PWR {wp.stats.powerRating}
+                          </span>
                         </div>
                       </button>
                     );

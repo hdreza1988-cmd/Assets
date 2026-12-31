@@ -216,7 +216,9 @@ export function CustomizerPanel({
                     </span>
                     <div className="min-w-0">
                       <div className="text-[11px] font-bold truncate">{wp.nameFa}</div>
-                      <div className="text-[10px] text-[#6D7688]">{wp.shotLabelFa}</div>
+                      <div className="text-[10px] text-[#6D7688] truncate">
+                        {wp.shotLabelFa} · قدرت {wp.stats.damage} · {wp.stats.fireRate}/s · {wp.stats.reloadTime}s
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0" aria-hidden="true">

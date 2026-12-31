@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   Plus,
   RotateCw,
+  Shield,
   ShieldAlert,
   Shuffle,
   Skull,
@@ -20,7 +21,9 @@ import {
 import { ARENA_MAPS_DATA, MAP_BIOMES } from '../data/arenaMaps';
 import { DRAGON_BOSSES_DATA, DRAGON_CLANS } from '../data/dragonBosses';
 import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
+import { getAggregatedEquipmentBonuses } from '../data/equipment';
 import { ANIMATION_MAP, DIRECTIONS, angleToDirectionIndex } from '../data/presets';
+import { getEffectiveWeaponStats } from '../data/weapons';
 import {
   TelegraphedZone,
   buildTelegraphedZones,
@@ -59,7 +62,7 @@ import {
   spawnPlayerTrailVfx,
   updateVfxParticles,
 } from '../engine/vfxSystem';
-import { AnimationState, CharacterConfig, ShotStyle } from '../types/character';
+import { AnimationState, CharacterConfig, ShotStyle, WeaponSpecialEffect } from '../types/character';
 import { EnemyDefinition } from '../types/enemy';
 import { ArenaMapDefinition, MapWeatherKind } from '../types/map';
 import {
@@ -92,6 +95,21 @@ interface Bullet {
   age: number;
   trailTimer?: number;
   waveSign?: number;
+  damage: number;
+  critChance: number;
+  pierceLeft: number;
+  special: WeaponSpecialEffect;
+  hitEnemyIds: Set<number>;
+}
+
+interface ShockArc {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 interface Target {
@@ -131,6 +149,10 @@ interface ActiveEnemy {
   castingLabelFa: string;
   flash: number;
   walkClock: number;
+  burnTimer: number;
+  burnDps: number;
+  burnTick: number;
+  slowTimer: number;
 }
 
 interface EnemyProjectile {
@@ -159,8 +181,33 @@ interface FloatingText {
 
 const ARENA_W = 860;
 const ARENA_H = 480;
-const MAX_AMMO = 12;
 const MAX_HP = 100;
+
+const buildGearKey = (cfg: CharacterConfig) =>
+  `${cfg.hatId ?? ''}:${cfg.hatVariant ?? 0}|${cfg.shirtId ?? ''}:${cfg.shirtVariant ?? 0}|${cfg.glovesId ?? ''}:${cfg.glovesVariant ?? 0}|${cfg.pantsId ?? ''}:${cfg.pantsVariant ?? 0}|${cfg.shoesId ?? ''}:${cfg.shoesVariant ?? 0}`;
+
+const getEffectiveCombatProfile = (cfg: CharacterConfig) => {
+  const weaponInfo = getEffectiveWeaponStats(cfg);
+  const eq = getAggregatedEquipmentBonuses(cfg);
+  const w = weaponInfo.stats;
+  const effectiveDamage = Math.max(8, Math.round(w.damage * (1 + eq.totalAttackPowerPct / 100)));
+  const effectiveReloadTime = Math.max(
+    0.45,
+    Number((w.reloadTime / (1 + eq.totalReloadSpeedPct / 100)).toFixed(2))
+  );
+  const effectiveCritChance = Math.min(85, w.critChance + eq.totalCritBonusPct);
+  const moveSpeedMult = 1 + eq.totalMoveSpeedPct / 100;
+  const maxHp = MAX_HP + eq.totalMaxHpBonus;
+  return {
+    weaponInfo,
+    eq,
+    effectiveDamage,
+    effectiveReloadTime,
+    effectiveCritChance,
+    moveSpeedMult,
+    maxHp,
+  };
+};
 
 let nextEnemyId = 1;
 let nextProjId = 1;
@@ -215,9 +262,16 @@ export function PlayableArena({
     aim: false,
   });
 
+  const initialProfile = getEffectiveCombatProfile(config);
+  const initialWeaponInfo = initialProfile.weaponInfo;
+  const initialWeaponKey = `${config.weaponId ?? ''}:${config.weaponStyle}:${config.weaponMod ?? 'none'}:${config.shotStyle ?? ''}`;
+  const initialGearKey = buildGearKey(config);
+
   const [hud, setHud] = useState<{
     hp: number;
+    maxHp: number;
     ammo: number;
+    maxAmmo: number;
     state: AnimationState;
     dirCode: string;
     dirLabel: string;
@@ -225,9 +279,23 @@ export function PlayableArena({
     reloading: boolean;
     activeEnemiesCount: number;
     activeBossWarning: string | null;
+    weaponName: string;
+    weaponDamage: number;
+    weaponPellets: number;
+    weaponFireRate: number;
+    weaponReloadTime: number;
+    weaponSpecialFa: string;
+    armor: number;
+    moveSpeedPct: number;
+    attackPowerPct: number;
+    reloadSpeedPct: number;
+    critBonusPct: number;
+    activeTraitsFa: string[];
   }>({
-    hp: MAX_HP,
-    ammo: MAX_AMMO,
+    hp: initialProfile.maxHp,
+    maxHp: initialProfile.maxHp,
+    ammo: initialWeaponInfo.stats.magazineSize,
+    maxAmmo: initialWeaponInfo.stats.magazineSize,
     state: 'idle',
     dirCode: 'E',
     dirLabel: 'شرق',
@@ -235,6 +303,18 @@ export function PlayableArena({
     reloading: false,
     activeEnemiesCount: 0,
     activeBossWarning: null,
+    weaponName: initialWeaponInfo.nameFa,
+    weaponDamage: initialProfile.effectiveDamage,
+    weaponPellets: initialWeaponInfo.stats.pellets,
+    weaponFireRate: initialWeaponInfo.stats.fireRate,
+    weaponReloadTime: initialProfile.effectiveReloadTime,
+    weaponSpecialFa: initialWeaponInfo.stats.specialLabelFa,
+    armor: initialProfile.eq.totalArmor,
+    moveSpeedPct: initialProfile.eq.totalMoveSpeedPct,
+    attackPowerPct: initialProfile.eq.totalAttackPowerPct,
+    reloadSpeedPct: initialProfile.eq.totalReloadSpeedPct,
+    critBonusPct: initialProfile.eq.totalCritBonusPct,
+    activeTraitsFa: initialProfile.eq.activeTraitsFa,
   });
 
   const simRef = useRef<{
@@ -254,7 +334,13 @@ export function PlayableArena({
     stateTimer: number;
     frame: number;
     hp: number;
+    maxHp: number;
+    regenPool: number;
     ammo: number;
+    maxAmmo: number;
+    reloadDuration: number;
+    weaponKey: string;
+    gearKey: string;
     score: number;
     reloading: boolean;
     shootCooldown: number;
@@ -269,6 +355,7 @@ export function PlayableArena({
     touchFiring: boolean;
     bullets: Bullet[];
     particles: VfxParticle[];
+    shockArcs: ShockArc[];
     targets: Target[];
     hazards: Hazard[];
     enemies: ActiveEnemy[];
@@ -292,8 +379,14 @@ export function PlayableArena({
     state: 'idle',
     stateTimer: 0,
     frame: 0,
-    hp: MAX_HP,
-    ammo: MAX_AMMO,
+    hp: initialProfile.maxHp,
+    maxHp: initialProfile.maxHp,
+    regenPool: 0,
+    ammo: initialWeaponInfo.stats.magazineSize,
+    maxAmmo: initialWeaponInfo.stats.magazineSize,
+    reloadDuration: initialProfile.effectiveReloadTime,
+    weaponKey: initialWeaponKey,
+    gearKey: initialGearKey,
     score: 0,
     reloading: false,
     shootCooldown: 0,
@@ -308,6 +401,7 @@ export function PlayableArena({
     touchFiring: false,
     bullets: [],
     particles: [],
+    shockArcs: [],
     targets: [
       { id: 1, x: WORLD_W / 2 - 220, y: WORLD_H / 2 - 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
       { id: 2, x: WORLD_W / 2 + 220, y: WORLD_H / 2 - 140, hp: 3, maxHp: 3, flash: 0, respawnTimer: 0 },
@@ -361,6 +455,10 @@ export function PlayableArena({
       castingLabelFa: '',
       flash: 0,
       walkClock: Math.random() * 10,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTick: 0,
+      slowTimer: 0,
     };
 
     s.enemies.push(newEnemy);
@@ -467,23 +565,111 @@ export function PlayableArena({
     simRef.current.telegraphedZones = [];
   };
 
+  const handleEnemySlain = (en: ActiveEnemy) => {
+    const s = simRef.current;
+    en.hp = 0;
+    en.state = 'death';
+    en.stateTimer = 0.6;
+    en.castingTimer = 0;
+    en.burnTimer = 0;
+    en.slowTimer = 0;
+    s.score += en.def.scoreValue;
+    s.telegraphedZones = s.telegraphedZones.filter(
+      (z) => !(z.bossId === en.id && z.phase === 'warning')
+    );
+    s.floatingTexts.push({
+      id: Math.random(),
+      x: en.x,
+      y: en.y - en.def.size - 20,
+      text: `+${en.def.scoreValue}`,
+      color: '#FFD166',
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    spawnImpactVfx(s.particles, en.x, en.y, en.def.energyColor, '#FFD166', true, true);
+    playTargetBreakSfx(mutedRef.current);
+
+    const { eq } = getEffectiveCombatProfile(configRef.current);
+    if (eq.killHeal > 0 && s.state !== 'death' && s.hp < s.maxHp) {
+      s.hp = Math.min(s.maxHp, s.hp + eq.killHeal);
+      s.floatingTexts.push({
+        id: Math.random(),
+        x: s.px,
+        y: s.py - 34,
+        text: `+${eq.killHeal} ♥`,
+        color: '#4ADE80',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+    }
+  };
+
   const triggerReload = () => {
     const s = simRef.current;
-    if (s.state === 'death' || s.reloading || s.ammo === MAX_AMMO) return;
-    const reloadDur = ANIMATION_MAP.reload.frameCount / ANIMATION_MAP.reload.defaultFps;
+    const profile = getEffectiveCombatProfile(configRef.current);
+    const wStats = profile.weaponInfo.stats;
+    s.maxAmmo = wStats.magazineSize;
+    if (s.state === 'death' || s.reloading || s.ammo >= s.maxAmmo) return;
+    s.reloadDuration = profile.effectiveReloadTime;
     s.reloading = true;
     s.state = 'reload';
     s.frame = 0;
-    s.stateTimer = reloadDur;
+    s.stateTimer = profile.effectiveReloadTime;
     playReloadStartSfx(mutedRef.current);
   };
 
-  const triggerHit = (damage = 25) => {
+  const triggerHit = (
+    damage = 25,
+    opts?: { isBlast?: boolean; attacker?: ActiveEnemy }
+  ): number => {
     const s = simRef.current;
-    if (s.state === 'death') return;
-    s.hp = Math.max(0, s.hp - damage);
+    if (s.state === 'death') return 0;
+    const { eq } = getEffectiveCombatProfile(configRef.current);
+
+    // Swift Dodge trait from agile footwear/gear
+    if (eq.dodgeChancePct > 0 && Math.random() * 100 < eq.dodgeChancePct) {
+      s.hitInvuln = 0.34;
+      s.floatingTexts.push({
+        id: Math.random(),
+        x: s.px,
+        y: s.py - 32,
+        text: '💨 جاخالی!',
+        color: '#38BDF8',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+      return 0;
+    }
+
+    const armorMit = eq.totalArmor > 0 ? Math.min(0.62, eq.totalArmor / (eq.totalArmor + 60)) : 0;
+    const blastMult =
+      opts?.isBlast && eq.blastReductionPct > 0 ? 1 - eq.blastReductionPct / 100 : 1;
+    const finalDamage = Math.max(1, Math.round(damage * (1 - armorMit) * blastMult));
+
+    s.hp = Math.max(0, s.hp - finalDamage);
     s.hitInvuln = 0.65;
     s.shake = 7;
+
+    // Thorns armor reflection against melee/contact attackers
+    if (opts?.attacker && opts.attacker.state !== 'death' && eq.thornsDamage > 0) {
+      const attacker = opts.attacker;
+      attacker.hp -= eq.thornsDamage;
+      attacker.flash = 0.9;
+      spawnImpactVfx(s.particles, attacker.x, attacker.y, '#C084FC', '#FFFFFF', false, true);
+      s.floatingTexts.push({
+        id: Math.random(),
+        x: attacker.x,
+        y: attacker.y - attacker.def.size - 12,
+        text: `🛡 -${eq.thornsDamage}`,
+        color: '#C084FC',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+      if (attacker.hp <= 0) {
+        handleEnemySlain(attacker);
+      }
+    }
+
     if (s.hp <= 0) {
       s.state = 'death';
       s.reloading = false;
@@ -498,6 +684,7 @@ export function PlayableArena({
     }
     // Impact shockwave & hit sparks
     spawnImpactVfx(s.particles, s.px, s.py, '#FF5C72', '#FFE066', s.hp <= 0, false);
+    return finalDamage;
   };
 
   const triggerDeath = () => {
@@ -513,10 +700,18 @@ export function PlayableArena({
 
   const resetArena = () => {
     const s = simRef.current;
+    const cfg = configRef.current;
+    const profile = getEffectiveCombatProfile(cfg);
+    const wStats = profile.weaponInfo.stats;
     s.vx = 0;
     s.vy = 0;
-    s.hp = MAX_HP;
-    s.ammo = MAX_AMMO;
+    s.maxHp = profile.maxHp;
+    s.hp = profile.maxHp;
+    s.regenPool = 0;
+    s.gearKey = buildGearKey(cfg);
+    s.maxAmmo = wStats.magazineSize;
+    s.ammo = wStats.magazineSize;
+    s.reloadDuration = profile.effectiveReloadTime;
     s.state = 'idle';
     s.reloading = false;
     s.frame = 0;
@@ -524,6 +719,7 @@ export function PlayableArena({
     s.hitInvuln = 0;
     s.bullets = [];
     s.particles = [];
+    s.shockArcs = [];
     s.enemyProjectiles = [];
     s.telegraphedZones = [];
     s.floatingTexts = [];
@@ -542,20 +738,37 @@ export function PlayableArena({
   const fireShot = () => {
     const s = simRef.current;
     if (s.state === 'death' || s.reloading || s.shootCooldown > 0) return;
+    const cfg = configRef.current;
+    const profile = getEffectiveCombatProfile(cfg);
+    const wStats = profile.weaponInfo.stats;
+    s.maxAmmo = wStats.magazineSize;
     if (s.ammo <= 0) {
       triggerReload();
       return;
     }
-    const cfg = configRef.current;
     const shotStyle: ShotStyle = cfg.shotStyle ?? 'single_bolt';
 
-    s.ammo -= 1;
-    s.shootCooldown =
-      shotStyle === 'triple_fan' ? 0.28 : shotStyle === 'piercing_beam' ? 0.26 : 0.2;
+    const ammoSaved =
+      profile.eq.ammoSaveChancePct > 0 && Math.random() * 100 < profile.eq.ammoSaveChancePct;
+    if (ammoSaved) {
+      s.floatingTexts.push({
+        id: Math.random(),
+        x: s.px,
+        y: s.py - 38,
+        text: '✨ ذخیره تیر',
+        color: '#38BDF8',
+        life: 0.6,
+        maxLife: 0.6,
+      });
+    } else {
+      s.ammo -= 1;
+    }
+
+    s.shootCooldown = 1 / wStats.fireRate;
     s.state = 'shoot';
     s.frame = 2.8;
-    s.stateTimer = 0.34;
-    s.shake = shotStyle === 'piercing_beam' || shotStyle === 'triple_fan' ? 3.5 : 2.3;
+    s.stateTimer = Math.max(0.14, Math.min(0.42, s.shootCooldown * 1.1));
+    s.shake = Math.min(5.5, Math.max(1.4, profile.effectiveDamage / 16));
 
     const angle = Math.atan2(s.aimY - s.py, s.aimX - s.px);
     s.dir = angleToDirectionIndex(angle);
@@ -563,14 +776,18 @@ export function PlayableArena({
     const bx = s.px + Math.cos(angle) * muzzleDist;
     const by = s.py + Math.sin(angle) * muzzleDist;
     const col = cfg.energyColor;
+    const perPelletDamage = Math.max(
+      6,
+      Math.round(profile.effectiveDamage / Math.max(1, wStats.pellets))
+    );
 
     const pushBullet = (
       ang: number,
-      spd: number,
+      spd = wStats.bulletSpeed,
       ox = 0,
       oy = 0,
       waveSign = 0,
-      life = 1.4
+      life = wStats.rangeSec
     ) => {
       s.bullets.push({
         x: bx + ox,
@@ -582,33 +799,35 @@ export function PlayableArena({
         style: shotStyle,
         age: 0,
         waveSign,
+        damage: perPelletDamage,
+        critChance: profile.effectiveCritChance,
+        pierceLeft: wStats.pierceCount,
+        special: wStats.special,
+        hitEnemyIds: new Set<number>(),
       });
     };
 
     if (shotStyle === 'triple_fan') {
-      [-0.22, 0, 0.22].forEach((da) => pushBullet(angle + da, 520, 0, 0, 0, 1.15));
+      const count = Math.max(3, wStats.pellets);
+      const halfSpan = count >= 5 ? 0.28 : 0.22;
+      for (let i = 0; i < count; i++) {
+        const frac = count === 1 ? 0 : -halfSpan + (i / (count - 1)) * (halfSpan * 2);
+        pushBullet(angle + frac, wStats.bulletSpeed, 0, 0, 0, wStats.rangeSec);
+      }
     } else if (shotStyle === 'twin_parallel') {
       const px = -Math.sin(angle) * 6.5;
       const py = Math.cos(angle) * 6.5;
-      pushBullet(angle, 600, px, py);
-      pushBullet(angle, 600, -px, -py);
+      pushBullet(angle, wStats.bulletSpeed, px, py, 0, wStats.rangeSec);
+      pushBullet(angle, wStats.bulletSpeed, -px, -py, 0, wStats.rangeSec);
     } else if (shotStyle === 'flame_wave') {
-      [-0.08, 0.08].forEach((da) => pushBullet(angle + da, 480, 0, 0, 0, 0.95));
-    } else if (shotStyle === 'piercing_beam') {
-      pushBullet(angle, 860, 0, 0, 0, 1.1);
-    } else if (shotStyle === 'bubble_orb') {
-      pushBullet(angle, 390, 0, 0, 0, 1.65);
+      [-0.08, 0.08].forEach((da) =>
+        pushBullet(angle + da, wStats.bulletSpeed, 0, 0, 0, wStats.rangeSec)
+      );
     } else if (shotStyle === 'homing_spark') {
-      pushBullet(angle, 510, 0, 0, 1, 1.4);
-      pushBullet(angle, 510, 0, 0, -1, 1.4);
-    } else if (shotStyle === 'crescent_slash') {
-      pushBullet(angle, 560, 0, 0, 0, 1.05);
-    } else if (shotStyle === 'shuriken_spin') {
-      pushBullet(angle, 580, 0, 0, 0, 1.35);
-    } else if (shotStyle === 'star_nova') {
-      pushBullet(angle, 520, 0, 0, 0, 1.4);
+      pushBullet(angle, wStats.bulletSpeed, 0, 0, 1, wStats.rangeSec);
+      pushBullet(angle, wStats.bulletSpeed, 0, 0, -1, wStats.rangeSec);
     } else {
-      pushBullet(angle, 580);
+      pushBullet(angle, wStats.bulletSpeed, 0, 0, 0, wStats.rangeSec);
     }
 
     spawnPlayerMuzzleVfx(s.particles, bx, by, angle, shotStyle, col);
@@ -854,10 +1073,12 @@ export function PlayableArena({
         mx += s.touchMoveX;
         my += s.touchMoveY;
       }
+      const combatProfile = getEffectiveCombatProfile(cfg);
+      const activeWeaponInfo = combatProfile.weaponInfo;
       const magRaw = Math.hypot(mx, my);
       const moving = magRaw > 0.01;
       const moveScale = Math.min(1, magRaw);
-      const targetSpeed = (s.reloading ? 155 : 230) * moveScale;
+      const targetSpeed = (s.reloading ? 155 : 230) * combatProfile.moveSpeedMult * moveScale;
       const len = moving ? magRaw : 1;
       const targetVx = moving ? (mx / len) * targetSpeed : 0;
       const targetVy = moving ? (my / len) * targetSpeed : 0;
@@ -915,6 +1136,48 @@ export function PlayableArena({
         s.visualAngle += diff * (1 - Math.exp(-26 * dt));
       }
 
+      // Sync equipped gear max HP & reload duration when armor or accessories change
+      const nextGearKey = buildGearKey(cfg);
+      if (s.gearKey !== nextGearKey) {
+        s.gearKey = nextGearKey;
+        const prevMax = s.maxHp;
+        s.maxHp = combatProfile.maxHp;
+        if (s.state !== 'death') {
+          if (s.maxHp > prevMax) {
+            s.hp = Math.min(s.maxHp, s.hp + (s.maxHp - prevMax));
+          } else {
+            s.hp = Math.min(s.maxHp, s.hp);
+          }
+        }
+        s.reloadDuration = combatProfile.effectiveReloadTime;
+      }
+
+      // Passive Shield Regen from armor traits
+      if (s.state !== 'death' && combatProfile.eq.regenPerSec > 0 && s.hp < s.maxHp) {
+        s.regenPool += combatProfile.eq.regenPerSec * dt;
+        if (s.regenPool >= 1) {
+          const heal = Math.floor(s.regenPool);
+          s.regenPool -= heal;
+          s.hp = Math.min(s.maxHp, s.hp + heal);
+        }
+      } else {
+        s.regenPool = 0;
+      }
+
+      // Sync active weapon magazine & reload tuning when equipped weapon changes
+      const nextWeaponKey = `${cfg.weaponId ?? ''}:${cfg.weaponStyle}:${cfg.weaponMod ?? 'none'}:${cfg.shotStyle ?? ''}`;
+      if (s.weaponKey !== nextWeaponKey) {
+        s.weaponKey = nextWeaponKey;
+        s.maxAmmo = activeWeaponInfo.stats.magazineSize;
+        s.ammo = activeWeaponInfo.stats.magazineSize;
+        s.reloadDuration = combatProfile.effectiveReloadTime;
+        s.reloading = false;
+        if (s.state === 'reload') {
+          s.state = 'idle';
+          s.frame = 0;
+        }
+      }
+
       if (s.shootCooldown > 0) s.shootCooldown = Math.max(0, s.shootCooldown - dt);
       if (s.hitInvuln > 0) s.hitInvuln = Math.max(0, s.hitInvuln - dt);
       if (s.shake > 0) s.shake = Math.max(0, s.shake - dt * 28);
@@ -930,7 +1193,7 @@ export function PlayableArena({
         s.stateTimer -= dt;
         if (s.stateTimer <= 0) {
           s.reloading = false;
-          s.ammo = MAX_AMMO;
+          s.ammo = s.maxAmmo;
           s.state = isMovingAnim ? 'walk' : 'idle';
           s.frame = 0;
           playReloadEndSfx(mutedRef.current);
@@ -949,15 +1212,17 @@ export function PlayableArena({
         }
       }
 
-      // Animation frame clock
+      // Animation frame clock (reload & shoot speed scale dynamically with weapon + gear stats)
       const meta = ANIMATION_MAP[s.state];
-      const walkSpeedScale = Math.max(0.45, Math.min(1.12, currentSpeed / 215));
+      const walkSpeedScale = Math.max(0.45, Math.min(1.28, currentSpeed / 215));
       const fps =
-        s.state === 'shoot'
-          ? meta.defaultFps * 1.12
-          : s.state === 'walk'
-            ? meta.defaultFps * walkSpeedScale
-            : meta.defaultFps;
+        s.state === 'reload'
+          ? meta.frameCount / Math.max(0.45, s.reloadDuration)
+          : s.state === 'shoot'
+            ? Math.max(meta.defaultFps, meta.defaultFps * (activeWeaponInfo.stats.fireRate / 4.2))
+            : s.state === 'walk'
+              ? meta.defaultFps * walkSpeedScale
+              : meta.defaultFps;
       if (s.state === 'death') {
         s.frame = Math.min(meta.frameCount - 1, s.frame + dt * fps);
       } else {
@@ -982,7 +1247,7 @@ export function PlayableArena({
         }
         if (s.state !== 'death' && s.hitInvuln <= 0) {
           if (Math.hypot(hz.x - s.px, hz.y - s.py) < hz.r + 22) {
-            triggerHit(25);
+            triggerHit(25, { isBlast: true });
           }
         }
       }
@@ -1006,6 +1271,37 @@ export function PlayableArena({
           return en.stateTimer > 0;
         }
 
+        // Elemental Status Ticks (Frost Slow + Burn DoT)
+        if (en.slowTimer > 0) {
+          en.slowTimer = Math.max(0, en.slowTimer - dt);
+        }
+        if (en.burnTimer > 0) {
+          en.burnTimer = Math.max(0, en.burnTimer - dt);
+          en.burnTick -= dt;
+          if (en.burnTick <= 0) {
+            en.burnTick = 0.45;
+            const burnDmg = Math.max(4, Math.round(en.burnDps * 0.45));
+            en.hp -= burnDmg;
+            en.flash = Math.max(en.flash, 0.45);
+            spawnImpactVfx(s.particles, en.x, en.y - en.def.size * 0.3, '#FF7833', '#FFE066', false, false);
+            s.floatingTexts.push({
+              id: Math.random(),
+              x: en.x + (Math.random() - 0.5) * 14,
+              y: en.y - en.def.size - 8,
+              text: `-${burnDmg} 🔥`,
+              color: '#FF9F43',
+              life: 0.55,
+              maxLife: 0.55,
+            });
+            if (en.hp <= 0) {
+              handleEnemySlain(en);
+              return true;
+            }
+          }
+        }
+
+        const slowFactor = en.slowTimer > 0 ? 0.58 : 1.0;
+
         // Distance and angle to player
         const dx = s.px - en.x;
         const dy = s.py - en.y;
@@ -1015,9 +1311,9 @@ export function PlayableArena({
         en.angle = targetAngle;
         en.dir = angleToDirectionIndex(targetAngle);
 
-        if (en.attackCooldown > 0) en.attackCooldown = Math.max(0, en.attackCooldown - dt);
+        if (en.attackCooldown > 0) en.attackCooldown = Math.max(0, en.attackCooldown - dt * slowFactor);
         if (isBossEnemy(en.def) && en.specialCooldown > 0) {
-          en.specialCooldown = Math.max(0, en.specialCooldown - dt);
+          en.specialCooldown = Math.max(0, en.specialCooldown - dt * slowFactor);
         }
         if (en.castingTimer > 0) {
           en.castingTimer = Math.max(0, en.castingTimer - dt);
@@ -1079,7 +1375,7 @@ export function PlayableArena({
         const stopDist = isMelee ? 34 : Math.min(en.def.attackRange * 0.75, 230);
 
         if (dist > stopDist && en.state !== 'attack' && en.state !== 'hit' && en.castingTimer <= 0) {
-          const spd = en.def.speed * 0.95;
+          const spd = en.def.speed * 0.95 * slowFactor;
           en.vx = Math.cos(targetAngle) * spd;
           en.vy = Math.sin(targetAngle) * spd;
           const enColR = Math.min(28, en.def.size * 0.72);
@@ -1114,8 +1410,7 @@ export function PlayableArena({
           if (isMelee) {
             // Melee swipe / dash
             if (dist < en.def.size + 32 && s.hitInvuln <= 0) {
-              triggerHit(en.def.damage);
-              playHitSfx(mutedRef.current);
+              triggerHit(en.def.damage, { attacker: en });
             }
           } else {
             // Ranged projectile
@@ -1147,7 +1442,7 @@ export function PlayableArena({
 
         // Contact collision damage
         if (dist < en.def.size + 18 && s.state !== 'death' && s.hitInvuln <= 0) {
-          triggerHit(Math.max(10, Math.round(en.def.damage * 0.4)));
+          triggerHit(Math.max(10, Math.round(en.def.damage * 0.4)), { attacker: en });
         }
 
         return true;
@@ -1183,16 +1478,18 @@ export function PlayableArena({
           isPointInTelegraphedZone(s.px, s.py, z, 12)
         ) {
           z.hasHitPlayer = true;
-          triggerHit(z.damage);
-          s.floatingTexts.push({
-            id: Math.random(),
-            x: s.px,
-            y: s.py - 34,
-            text: `-${z.damage} ضربه سنگین!`,
-            color: z.warningColor,
-            life: 1.0,
-            maxLife: 1.0,
-          });
+          const actualDmg = triggerHit(z.damage, { isBlast: true });
+          if (actualDmg > 0) {
+            s.floatingTexts.push({
+              id: Math.random(),
+              x: s.px,
+              y: s.py - 34,
+              text: `-${actualDmg} ضربه سنگین!`,
+              color: z.warningColor,
+              life: 1.0,
+              maxLife: 1.0,
+            });
+          }
         }
 
         return z.elapsed < z.warningTime + z.impactTime;
@@ -1226,7 +1523,7 @@ export function PlayableArena({
           s.hitInvuln <= 0
         ) {
           spawnImpactVfx(s.particles, ep.x, ep.y, ep.color, '#FFFFFF', false, ep.style === 'magic');
-          triggerHit(ep.damage);
+          triggerHit(ep.damage, { isBlast: ep.style === 'missile' || ep.radius >= 7 });
           return false;
         }
 
@@ -1265,15 +1562,17 @@ export function PlayableArena({
         const hitRadius =
           b.style === 'crescent_slash' || b.style === 'bubble_orb' ? 32 : 26;
 
-        // Collision with 50 Enemies
+        // Collision with 50 Enemies & 50 Dragon Bosses
         for (const en of s.enemies) {
-          if (en.state === 'death') continue;
+          if (en.state === 'death' || b.hitEnemyIds.has(en.id)) continue;
           if (Math.hypot(b.x - en.x, b.y - en.y) < en.def.size + 14) {
-            const dmg = 25;
+            b.hitEnemyIds.add(en.id);
+            const isCrit = Math.random() * 100 < b.critChance;
+            const dmg = isCrit ? Math.round(b.damage * 1.75) : b.damage;
             en.hp -= dmg;
             en.flash = 1.0;
             en.state = 'hit';
-            en.stateTimer = 0.22;
+            en.stateTimer = 0.2;
 
             // Magical impact burst
             const isMagicShot =
@@ -1281,50 +1580,103 @@ export function PlayableArena({
               b.style === 'homing_spark' ||
               b.style === 'crescent_slash' ||
               b.style === 'piercing_beam';
-            spawnImpactVfx(s.particles, b.x, b.y, b.color, en.def.energyColor, false, isMagicShot);
+            spawnImpactVfx(s.particles, b.x, b.y, b.color, en.def.energyColor, isCrit, isMagicShot);
 
             // Damage floating text
             s.floatingTexts.push({
               id: Math.random(),
               x: en.x + (Math.random() - 0.5) * 16,
               y: en.y - en.def.size - 10,
-              text: `-${dmg}`,
-              color: '#FFFFFF',
-              life: 0.7,
-              maxLife: 0.7,
+              text: isCrit ? `💥 -${dmg}` : `-${dmg}`,
+              color: isCrit ? '#FFE066' : '#FFFFFF',
+              life: isCrit ? 0.85 : 0.7,
+              maxLife: isCrit ? 0.85 : 0.7,
             });
+
+            // Weapon Special Effects
+            if (b.special === 'burn') {
+              en.burnTimer = 2.6;
+              en.burnDps = Math.max(8, Math.round(b.damage * 0.34));
+              en.burnTick = 0.45;
+            } else if (b.special === 'frost') {
+              en.slowTimer = 2.5;
+            } else if (b.special === 'knockback') {
+              const bLen = Math.hypot(b.vx, b.vy) || 1;
+              const push = isBossEnemy(en.def) ? 14 : 28;
+              const enColR = Math.min(28, en.def.size * 0.72);
+              const pushed = resolveMapCollisions(
+                en.x + (b.vx / bLen) * push,
+                en.y + (b.vy / bLen) * push,
+                enColR,
+                world
+              );
+              en.x = pushed.x;
+              en.y = pushed.y;
+            } else if (b.special === 'shock') {
+              let bestTarget: ActiveEnemy | null = null;
+              let bestDist = 155;
+              for (const other of s.enemies) {
+                if (other.id === en.id || other.state === 'death') continue;
+                const d = Math.hypot(other.x - en.x, other.y - en.y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestTarget = other;
+                }
+              }
+              if (bestTarget) {
+                const chainDmg = Math.max(6, Math.round(dmg * 0.55));
+                bestTarget.hp -= chainDmg;
+                bestTarget.flash = 0.9;
+                s.shockArcs.push({
+                  x1: en.x,
+                  y1: en.y,
+                  x2: bestTarget.x,
+                  y2: bestTarget.y,
+                  color: b.color,
+                  life: 0.16,
+                  maxLife: 0.16,
+                });
+                spawnImpactVfx(s.particles, bestTarget.x, bestTarget.y, b.color, '#FFFFFF', false, true);
+                s.floatingTexts.push({
+                  id: Math.random(),
+                  x: bestTarget.x,
+                  y: bestTarget.y - bestTarget.def.size - 8,
+                  text: `⚡ -${chainDmg}`,
+                  color: '#7DF9FF',
+                  life: 0.65,
+                  maxLife: 0.65,
+                });
+                if (bestTarget.hp <= 0) {
+                  handleEnemySlain(bestTarget);
+                }
+              }
+            } else if (b.special === 'vampiric' && s.state !== 'death' && s.hp < s.maxHp) {
+              const heal = en.hp <= 0 ? 7 : 2;
+              s.hp = Math.min(s.maxHp, s.hp + heal);
+              if (en.hp <= 0 || Math.random() < 0.35) {
+                s.floatingTexts.push({
+                  id: Math.random(),
+                  x: s.px,
+                  y: s.py - 32,
+                  text: `+${heal} ♥`,
+                  color: '#4ADE80',
+                  life: 0.65,
+                  maxLife: 0.65,
+                });
+              }
+            }
 
             playHitSfx(mutedRef.current);
 
             // Enemy Defeated
             if (en.hp <= 0) {
-              en.hp = 0;
-              en.state = 'death';
-              en.stateTimer = 0.6;
-              en.castingTimer = 0;
-              s.score += en.def.scoreValue;
-              // Cancel any pending warning telegraphs from this slain boss
-              s.telegraphedZones = s.telegraphedZones.filter(
-                (z) => !(z.bossId === en.id && z.phase === 'warning')
-              );
-
-              // Score text
-              s.floatingTexts.push({
-                id: Math.random(),
-                x: en.x,
-                y: en.y - en.def.size - 20,
-                text: `+${en.def.scoreValue}`,
-                color: '#FFD166',
-                life: 0.9,
-                maxLife: 0.9,
-              });
-
-              // Grand kill shockwave & celebratory burst
-              spawnImpactVfx(s.particles, en.x, en.y, en.def.energyColor, '#FFD166', true, true);
-
-              playTargetBreakSfx(mutedRef.current);
+              handleEnemySlain(en);
             }
 
+            if (b.pierceLeft > 0) {
+              b.pierceLeft -= 1;
+              continue;
+            }
             return false;
           }
         }
@@ -1332,7 +1684,8 @@ export function PlayableArena({
         // Collision with targets
         for (const tg of s.targets) {
           if (tg.hp > 0 && Math.hypot(b.x - tg.x, b.y - tg.y) < hitRadius) {
-            tg.hp -= 1;
+            const targetStep = b.damage >= 48 ? 2 : 1;
+            tg.hp = Math.max(0, tg.hp - targetStep);
             tg.flash = 1.0;
             spawnImpactVfx(
               s.particles,
@@ -1347,6 +1700,10 @@ export function PlayableArena({
               s.score += 100;
               tg.respawnTimer = 3.2;
               playTargetBreakSfx(mutedRef.current);
+            }
+            if (b.pierceLeft > 0) {
+              b.pierceLeft -= 1;
+              continue;
             }
             return false;
           }
@@ -1534,6 +1891,18 @@ export function PlayableArena({
               ctx.lineWidth = 1;
               ctx.strokeRect(bx, by, barW, barH);
 
+              // Status aura ring on frozen/burning enemies
+              if (en.slowTimer > 0 || en.burnTimer > 0) {
+                ctx.save();
+                ctx.strokeStyle = en.slowTimer > 0 ? 'rgba(99, 230, 255, 0.72)' : 'rgba(255, 138, 43, 0.72)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.arc(en.x, en.y, en.def.size + 4, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+              }
+
               // Special attack telegraph warning badge above charging boss
               if (en.castingTimer > 0 && en.castingLabelFa) {
                 const pulse = 0.65 + 0.35 * Math.sin(nowSec * 18);
@@ -1566,10 +1935,9 @@ export function PlayableArena({
             s.visualAngle
           );
 
-          // Reload radial progress arc around character
+          // Reload radial progress arc around character (synced to weapon's reloadTime)
           if (s.reloading) {
-            const reloadDur =
-              ANIMATION_MAP.reload.frameCount / ANIMATION_MAP.reload.defaultFps;
+            const reloadDur = Math.max(0.2, s.reloadDuration);
             const pct = Math.max(0, Math.min(1, 1 - s.stateTimer / reloadDur));
             ctx.save();
             ctx.strokeStyle = 'rgba(24,28,38,0.45)';
@@ -1697,6 +2065,30 @@ export function PlayableArena({
             ctx.restore();
           }
 
+          // Electric Chain Lightning Arcs (from shock weapons)
+          s.shockArcs = s.shockArcs.filter((arc) => {
+            arc.life -= dt;
+            if (arc.life <= 0) return false;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, arc.life / arc.maxLife);
+            ctx.strokeStyle = arc.color;
+            ctx.lineWidth = 2.8;
+            ctx.shadowColor = arc.color;
+            ctx.shadowBlur = 8;
+            const midX = (arc.x1 + arc.x2) * 0.5 + (Math.random() - 0.5) * 18;
+            const midY = (arc.y1 + arc.y2) * 0.5 + (Math.random() - 0.5) * 18;
+            ctx.beginPath();
+            ctx.moveTo(arc.x1, arc.y1);
+            ctx.lineTo(midX, midY);
+            ctx.lineTo(arc.x2, arc.y2);
+            ctx.stroke();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+            return true;
+          });
+
           // Magical Particles, Shockwaves, Runes & Sparks
           drawVfxParticles(ctx, s.particles);
 
@@ -1774,7 +2166,9 @@ export function PlayableArena({
         const warningZone = s.telegraphedZones.find((z) => z.phase === 'warning');
         setHud({
           hp: s.hp,
+          maxHp: s.maxHp,
           ammo: s.ammo,
+          maxAmmo: s.maxAmmo,
           state: s.state,
           dirCode: d.code,
           dirLabel: d.labelFa,
@@ -1784,6 +2178,18 @@ export function PlayableArena({
           activeBossWarning: warningZone
             ? `${warningZone.bossNameFa}: ${warningZone.labelFa}`
             : null,
+          weaponName: activeWeaponInfo.nameFa,
+          weaponDamage: combatProfile.effectiveDamage,
+          weaponPellets: activeWeaponInfo.stats.pellets,
+          weaponFireRate: activeWeaponInfo.stats.fireRate,
+          weaponReloadTime: combatProfile.effectiveReloadTime,
+          weaponSpecialFa: activeWeaponInfo.stats.specialLabelFa,
+          armor: combatProfile.eq.totalArmor,
+          moveSpeedPct: combatProfile.eq.totalMoveSpeedPct,
+          attackPowerPct: combatProfile.eq.totalAttackPowerPct,
+          reloadSpeedPct: combatProfile.eq.totalReloadSpeedPct,
+          critBonusPct: combatProfile.eq.totalCritBonusPct,
+          activeTraitsFa: combatProfile.eq.activeTraitsFa,
         });
       }
 
@@ -1813,7 +2219,7 @@ export function PlayableArena({
             <Heart className="w-4 h-4 text-[#D9534F]" />
             <span className="font-semibold text-[#5A6275]">سلامتی</span>
             <span className="font-mono tabular-nums font-bold text-[#181C26]">
-              {hud.hp}/{MAX_HP}
+              {hud.hp}/{hud.maxHp}
             </span>
           </div>
 
@@ -1825,7 +2231,7 @@ export function PlayableArena({
             <Crosshair className="w-4 h-4 text-[#E85D2A]" />
             <span className="font-semibold text-[#5A6275]">مهمات</span>
             <span className="font-mono tabular-nums font-bold text-[#181C26]">
-              {hud.reloading ? 'ریلود…' : `${hud.ammo}/${MAX_AMMO}`}
+              {hud.reloading ? 'ریلود…' : `${hud.ammo}/${hud.maxAmmo}`}
             </span>
           </div>
 
@@ -1912,6 +2318,87 @@ export function PlayableArena({
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
+        </div>
+      </div>
+
+      {/* Active Weapon & Equipment Bonuses Bar */}
+      <div className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-2 space-y-1.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-[#E85D2A]" />
+              <span className="font-bold text-[#181C26]">{hud.weaponName}</span>
+            </div>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span className="text-[#5A6275] tabular-nums">
+              قدرت شلیک:{' '}
+              <strong className="font-mono text-[#181C26]">
+                {hud.weaponDamage}
+                {hud.weaponPellets > 1 ? ` (${Math.round(hud.weaponDamage / hud.weaponPellets)}×${hud.weaponPellets})` : ''}
+              </strong>
+            </span>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span className="text-[#5A6275] tabular-nums">
+              سرعت شلیک:{' '}
+              <strong className="font-mono text-[#181C26]">{hud.weaponFireRate}/s</strong>
+            </span>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span className="text-[#5A6275] tabular-nums">
+              زمان ریلود:{' '}
+              <strong className="font-mono text-[#181C26]">{hud.weaponReloadTime}s</strong>
+            </span>
+          </div>
+          <span className="text-[11px] font-semibold text-[#E85D2A] bg-[#E85D2A]/[0.08] px-2.5 py-0.5 rounded-md">
+            {hud.weaponSpecialFa}
+          </span>
+        </div>
+
+        <div className="pt-1.5 border-t border-[#EEF1F5] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2.5 text-[#5A6275] tabular-nums">
+            <span className="inline-flex items-center gap-1 font-bold text-[#181C26]">
+              <Shield className="w-3.5 h-3.5 text-[#2563EB]" />
+              بونوس تجهیزات:
+            </span>
+            <span>
+              زره <strong className="font-mono text-[#2563EB]">+{hud.armor}</strong>
+            </span>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span>
+              حمله <strong className="font-mono text-[#B45309]">+{hud.attackPowerPct}%</strong>
+            </span>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span>
+              سرعت حرکت <strong className="font-mono text-[#047857]">+{hud.moveSpeedPct}%</strong>
+            </span>
+            <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+            <span>
+              ریلود <strong className="font-mono text-[#7C3AED]">+{hud.reloadSpeedPct}%</strong>
+            </span>
+            {hud.critBonusPct > 0 && (
+              <>
+                <span className="text-[#CBD2DD]" aria-hidden="true">·</span>
+                <span>
+                  کریت <strong className="font-mono text-[#DC2626]">+{hud.critBonusPct}%</strong>
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hud.activeTraitsFa.length > 0 ? (
+              hud.activeTraitsFa.map((trait) => (
+                <span
+                  key={trait}
+                  className="px-2 py-0.5 rounded bg-[#2563EB]/[0.08] text-[#1D4ED8] font-semibold"
+                >
+                  {trait}
+                </span>
+              ))
+            ) : (
+              <span className="px-2 py-0.5 rounded bg-[#F4F6F9] text-[#64748B] font-medium">
+                تجهیزات پایه (بدون افکت ویژه)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2175,7 +2662,7 @@ export function PlayableArena({
               <span className="text-[10px] font-bold">ریلود</span>
             </button>
             <span className="text-[10px] font-mono tabular-nums font-bold text-[#5A6275]">
-              {hud.reloading ? 'در حال پر شدن…' : `${hud.ammo}/${MAX_AMMO}`}
+              {hud.reloading ? 'در حال پر شدن…' : `${hud.ammo}/${hud.maxAmmo}`}
             </span>
           </div>
 

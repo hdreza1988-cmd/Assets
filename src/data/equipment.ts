@@ -1,7 +1,10 @@
 import {
+  AggregatedEquipmentBonuses,
   CharacterConfig,
   EquipmentRarity,
   EquipmentSlot,
+  EquipmentSpecialEffect,
+  EquipmentStats,
   PresetEquipment,
 } from '../types/character';
 
@@ -463,6 +466,185 @@ const RAW_CHARACTER_GEAR: Record<string, OwnerGearSet> = {
   },
 };
 
+interface SlotStatProfile {
+  armor: number;
+  maxHp: number;
+  moveSpeed: number;
+  attackPower: number;
+  reloadSpeed: number;
+  critBonus: number;
+  specialPool: EquipmentSpecialEffect[];
+}
+
+const SLOT_PROFILES: Record<EquipmentSlot, SlotStatProfile> = {
+  hat: {
+    armor: 3.2,
+    maxHp: 5.5,
+    moveSpeed: 0.4,
+    attackPower: 1.6,
+    reloadSpeed: 1.0,
+    critBonus: 2.2,
+    specialPool: ['crit_boost', 'ammo_saver', 'blast_guard', 'shield_regen'],
+  },
+  shirt: {
+    armor: 5.0,
+    maxHp: 8.5,
+    moveSpeed: 0,
+    attackPower: 1.0,
+    reloadSpeed: 0.4,
+    critBonus: 0.4,
+    specialPool: ['blast_guard', 'shield_regen', 'thorns', 'vampiric_aura'],
+  },
+  gloves: {
+    armor: 2.0,
+    maxHp: 2.8,
+    moveSpeed: 0.2,
+    attackPower: 2.8,
+    reloadSpeed: 3.6,
+    critBonus: 1.8,
+    specialPool: ['ammo_saver', 'crit_boost', 'vampiric_aura', 'thorns'],
+  },
+  pants: {
+    armor: 3.6,
+    maxHp: 6.2,
+    moveSpeed: 1.6,
+    attackPower: 0.8,
+    reloadSpeed: 1.8,
+    critBonus: 0.6,
+    specialPool: ['swift_dodge', 'shield_regen', 'blast_guard', 'thorns'],
+  },
+  shoes: {
+    armor: 2.2,
+    maxHp: 3.2,
+    moveSpeed: 3.5,
+    attackPower: 0.4,
+    reloadSpeed: 1.4,
+    critBonus: 0.8,
+    specialPool: ['swift_dodge', 'thorns', 'vampiric_aura', 'ammo_saver'],
+  },
+};
+
+const HERO_GEAR_BIAS: Record<
+  string,
+  { armor: number; hp: number; speed: number; atk: number; reload: number; crit: number; pref: EquipmentSpecialEffect }
+> = {
+  celestial: { armor: 1.05, hp: 1.05, speed: 1.05, atk: 1.08, reload: 1.05, crit: 1.1, pref: 'shield_regen' },
+  kitsune: { armor: 0.92, hp: 0.95, speed: 1.18, atk: 1.06, reload: 1.1, crit: 1.18, pref: 'swift_dodge' },
+  alchemist: { armor: 0.96, hp: 1.08, speed: 1.0, atk: 1.1, reload: 1.14, crit: 1.02, pref: 'vampiric_aura' },
+  neko: { armor: 0.9, hp: 0.92, speed: 1.22, atk: 1.05, reload: 1.18, crit: 1.16, pref: 'swift_dodge' },
+  sovereign: { armor: 1.08, hp: 1.1, speed: 0.98, atk: 1.18, reload: 1.0, crit: 1.12, pref: 'crit_boost' },
+  ranger: { armor: 1.1, hp: 1.02, speed: 1.05, atk: 1.1, reload: 1.16, crit: 1.12, pref: 'ammo_saver' },
+  scout: { armor: 1.18, hp: 1.15, speed: 1.04, atk: 1.02, reload: 1.02, crit: 0.96, pref: 'blast_guard' },
+  warden: { armor: 1.16, hp: 1.12, speed: 0.96, atk: 1.12, reload: 1.06, crit: 1.04, pref: 'thorns' },
+};
+
+const RARITY_MULT = [1.0, 1.45, 2.0, 2.65, 3.4, 4.3];
+
+function hashGearSeed(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function buildEquipmentStats(
+  ownerId: string,
+  slot: EquipmentSlot,
+  variant: number,
+  nameFa: string
+): EquipmentStats {
+  const prof = SLOT_PROFILES[slot];
+  const bias = HERO_GEAR_BIAS[ownerId] ?? HERO_GEAR_BIAS.celestial;
+  const rMult = RARITY_MULT[variant] ?? 1;
+  const h = hashGearSeed(`${ownerId}:${slot}:${variant}:${nameFa}`);
+  const jitter = () => 0.92 + ((h % 17) / 100);
+  const jitter2 = () => 0.92 + (((h >> 6) % 17) / 100);
+
+  const armor = Math.max(1, Math.round(prof.armor * rMult * bias.armor * jitter()));
+  const maxHpBonus = Math.max(2, Math.round(prof.maxHp * rMult * bias.hp * jitter2()));
+  const moveSpeedPct =
+    prof.moveSpeed > 0
+      ? Math.max(variant >= 2 ? 1 : 0, Math.round(prof.moveSpeed * rMult * bias.speed * jitter()))
+      : 0;
+  const attackPowerPct =
+    prof.attackPower > 0
+      ? Math.max(variant >= 1 ? 1 : 0, Math.round(prof.attackPower * rMult * bias.atk * jitter2()))
+      : 0;
+  const reloadSpeedPct =
+    prof.reloadSpeed > 0
+      ? Math.max(variant >= 1 ? 1 : 0, Math.round(prof.reloadSpeed * rMult * bias.reload * jitter()))
+      : 0;
+  let critBonusPct =
+    prof.critBonus > 0
+      ? Math.max(variant >= 2 ? 1 : 0, Math.round(prof.critBonus * rMult * bias.crit * jitter2()))
+      : 0;
+
+  let special: EquipmentSpecialEffect = 'none';
+  let specialValue = 0;
+  let specialLabelFa = 'استقامت استاندارد پایه';
+
+  if (variant >= 1) {
+    const pickIdx = (variant + (h % 4)) % prof.specialPool.length;
+    special = variant === 5 && (h % 2 === 0) ? bias.pref : prof.specialPool[pickIdx];
+    const tierScale = variant; // 1..5
+
+    if (special === 'thorns') {
+      specialValue = Math.round(4 + tierScale * 3.5);
+      specialLabelFa = `بازتاب ${specialValue} آسیب به مهاجم`;
+    } else if (special === 'shield_regen') {
+      specialValue = Number((0.4 + tierScale * 0.45).toFixed(1));
+      specialLabelFa = `بازیابی ${specialValue} جان در ثانیه`;
+    } else if (special === 'crit_boost') {
+      specialValue = Math.round(2 + tierScale * 2);
+      critBonusPct += specialValue;
+      specialLabelFa = `تمرکز مرگبار (+${specialValue}٪ کریت)`;
+    } else if (special === 'swift_dodge') {
+      specialValue = Math.round(3 + tierScale * 2.6);
+      specialLabelFa = `شانس جاخالی ${specialValue}٪`;
+    } else if (special === 'ammo_saver') {
+      specialValue = Math.round(4 + tierScale * 3.2);
+      specialLabelFa = `${specialValue}٪ شانس ذخیره تیر`;
+    } else if (special === 'blast_guard') {
+      specialValue = Math.round(5 + tierScale * 4);
+      specialLabelFa = `کاهش ${specialValue}٪ آسیب انفجاری`;
+    } else if (special === 'vampiric_aura') {
+      specialValue = Math.round(2 + tierScale * 2.2);
+      specialLabelFa = `جذب ${specialValue} جان با هر شکست`;
+    }
+  }
+
+  const powerRating = Math.min(
+    99,
+    Math.max(
+      18,
+      Math.round(
+        armor * 1.4 +
+          maxHpBonus * 0.75 +
+          moveSpeedPct * 1.15 +
+          attackPowerPct * 1.6 +
+          reloadSpeedPct * 1.1 +
+          critBonusPct * 1.4 +
+          variant * 4
+      )
+    )
+  );
+
+  return {
+    armor,
+    maxHpBonus,
+    moveSpeedPct,
+    attackPowerPct,
+    reloadSpeedPct,
+    critBonusPct,
+    special,
+    specialValue,
+    specialLabelFa,
+    powerRating,
+  };
+}
+
 export function getEquipmentForOwner(ownerId: string): PresetEquipment[] {
   const gearSet = RAW_CHARACTER_GEAR[ownerId] ?? RAW_CHARACTER_GEAR.celestial;
   const resolvedOwner = RAW_CHARACTER_GEAR[ownerId] ? ownerId : 'celestial';
@@ -483,6 +665,7 @@ export function getEquipmentForOwner(ownerId: string): PresetEquipment[] {
         secondaryColor: bp.secondary,
         accentColor: bp.accent,
         variant: idx,
+        stats: buildEquipmentStats(resolvedOwner, slot, idx, bp.nameFa),
       });
     });
   }
@@ -494,6 +677,96 @@ export function getEquipmentBySlotForOwner(
   slot: EquipmentSlot
 ): PresetEquipment[] {
   return getEquipmentForOwner(ownerId).filter((item) => item.slot === slot);
+}
+
+export function findEquipmentById(id?: string): PresetEquipment | undefined {
+  if (!id) return undefined;
+  for (const ownerId of Object.keys(RAW_CHARACTER_GEAR)) {
+    const match = getEquipmentForOwner(ownerId).find((item) => item.id === id);
+    if (match) return match;
+  }
+  return undefined;
+}
+
+export function getEquippedItemsForConfig(config: CharacterConfig): PresetEquipment[] {
+  const ownerFallback =
+    config.weaponOwnerId ?? (config.id !== 'custom' ? config.id : 'celestial');
+  const slots: { slot: EquipmentSlot; idKey?: string; variantKey?: number }[] = [
+    { slot: 'hat', idKey: config.hatId, variantKey: config.hatVariant },
+    { slot: 'shirt', idKey: config.shirtId, variantKey: config.shirtVariant },
+    { slot: 'gloves', idKey: config.glovesId, variantKey: config.glovesVariant },
+    { slot: 'pants', idKey: config.pantsId, variantKey: config.pantsVariant },
+    { slot: 'shoes', idKey: config.shoesId, variantKey: config.shoesVariant },
+  ];
+
+  return slots.map(({ slot, idKey, variantKey }) => {
+    const direct = findEquipmentById(idKey);
+    if (direct && direct.slot === slot) return direct;
+    const pool = getEquipmentBySlotForOwner(ownerFallback, slot);
+    if (typeof variantKey === 'number' && pool[variantKey]) {
+      return pool[variantKey];
+    }
+    return pool[0];
+  });
+}
+
+export function getAggregatedEquipmentBonuses(
+  config: CharacterConfig
+): AggregatedEquipmentBonuses {
+  const items = getEquippedItemsForConfig(config);
+  let totalArmor = 0;
+  let totalMaxHpBonus = 0;
+  let totalMoveSpeedPct = 0;
+  let totalAttackPowerPct = 0;
+  let totalReloadSpeedPct = 0;
+  let totalCritBonusPct = 0;
+  let dodgeChancePct = 0;
+  let thornsDamage = 0;
+  let regenPerSec = 0;
+  let ammoSaveChancePct = 0;
+  let blastReductionPct = 0;
+  let killHeal = 0;
+  let gearPowerRating = 0;
+  const activeTraitsFa: string[] = [];
+
+  for (const item of items) {
+    const st = item.stats;
+    totalArmor += st.armor;
+    totalMaxHpBonus += st.maxHpBonus;
+    totalMoveSpeedPct += st.moveSpeedPct;
+    totalAttackPowerPct += st.attackPowerPct;
+    totalReloadSpeedPct += st.reloadSpeedPct;
+    totalCritBonusPct += st.critBonusPct;
+    gearPowerRating += st.powerRating;
+
+    if (st.special === 'swift_dodge') dodgeChancePct += st.specialValue;
+    else if (st.special === 'thorns') thornsDamage += st.specialValue;
+    else if (st.special === 'shield_regen') regenPerSec += st.specialValue;
+    else if (st.special === 'ammo_saver') ammoSaveChancePct += st.specialValue;
+    else if (st.special === 'blast_guard') blastReductionPct += st.specialValue;
+    else if (st.special === 'vampiric_aura') killHeal += st.specialValue;
+
+    if (st.special !== 'none') {
+      activeTraitsFa.push(st.specialLabelFa);
+    }
+  }
+
+  return {
+    totalArmor,
+    totalMaxHpBonus,
+    totalMoveSpeedPct,
+    totalAttackPowerPct,
+    totalReloadSpeedPct,
+    totalCritBonusPct,
+    dodgeChancePct: Math.min(48, dodgeChancePct),
+    thornsDamage,
+    regenPerSec: Number(regenPerSec.toFixed(1)),
+    ammoSaveChancePct: Math.min(45, ammoSaveChancePct),
+    blastReductionPct: Math.min(55, blastReductionPct),
+    killHeal,
+    activeTraitsFa,
+    gearPowerRating: Math.round(gearPowerRating / Math.max(1, items.length)),
+  };
 }
 
 export function applyEquipmentToConfig(

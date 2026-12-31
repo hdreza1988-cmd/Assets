@@ -69,6 +69,31 @@ export interface AnimationMeta {
   loop: boolean;
 }
 
+export type WeaponSpecialEffect =
+  | 'none'
+  | 'piercing'
+  | 'burn'
+  | 'frost'
+  | 'shock'
+  | 'crit'
+  | 'vampiric'
+  | 'knockback';
+
+export interface WeaponStats {
+  damage: number;
+  fireRate: number;
+  reloadTime: number;
+  magazineSize: number;
+  bulletSpeed: number;
+  critChance: number;
+  rangeSec: number;
+  pellets: number;
+  pierceCount: number;
+  special: WeaponSpecialEffect;
+  specialLabelFa: string;
+  powerRating: number;
+}
+
 export interface PresetWeapon {
   id: string;
   ownerId: string;
@@ -81,6 +106,47 @@ export interface PresetWeapon {
   bodyColor: string;
   trimColor: string;
   energyColor: string;
+  stats: WeaponStats;
+}
+
+export type EquipmentSpecialEffect =
+  | 'none'
+  | 'thorns'
+  | 'shield_regen'
+  | 'crit_boost'
+  | 'swift_dodge'
+  | 'ammo_saver'
+  | 'blast_guard'
+  | 'vampiric_aura';
+
+export interface EquipmentStats {
+  armor: number;
+  maxHpBonus: number;
+  moveSpeedPct: number;
+  attackPowerPct: number;
+  reloadSpeedPct: number;
+  critBonusPct: number;
+  special: EquipmentSpecialEffect;
+  specialValue: number;
+  specialLabelFa: string;
+  powerRating: number;
+}
+
+export interface AggregatedEquipmentBonuses {
+  totalArmor: number;
+  totalMaxHpBonus: number;
+  totalMoveSpeedPct: number;
+  totalAttackPowerPct: number;
+  totalReloadSpeedPct: number;
+  totalCritBonusPct: number;
+  dodgeChancePct: number;
+  thornsDamage: number;
+  regenPerSec: number;
+  ammoSaveChancePct: number;
+  blastReductionPct: number;
+  killHeal: number;
+  activeTraitsFa: string[];
+  gearPowerRating: number;
 }
 
 export interface PresetEquipment {
@@ -95,6 +161,7 @@ export interface PresetEquipment {
   secondaryColor: string;
   accentColor: string;
   variant: number; // 0..5 visual detail pattern matching rarity tier
+  stats: EquipmentStats;
 }
 
 export interface CharacterConfig {

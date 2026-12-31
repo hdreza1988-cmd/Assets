@@ -5076,3 +5076,71 @@ export function drawCharacterFrame(
   ctx.restore(); // end dir rotation
   ctx.restore(); // end center/scale
 }
+
+export interface WeaponIconParams {
+  weaponStyle: CharacterConfig['weaponStyle'];
+  weaponMod?: CharacterConfig['weaponMod'];
+  bodyColor: string;
+  trimColor: string;
+  energyColor: string;
+  outlineColor?: string;
+}
+
+/** Renders an isolated, framed icon preview of any weapon + mod matching the in-hand model */
+export function drawWeaponIcon(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: WeaponIconParams
+) {
+  ctx.clearRect(0, 0, width, height);
+
+  const [er, eg, eb] = hexToRgb(params.energyColor);
+  const bgGlow = ctx.createRadialGradient(
+    width * 0.54,
+    height * 0.5,
+    1,
+    width * 0.54,
+    height * 0.5,
+    Math.max(width, height) * 0.52
+  );
+  bgGlow.addColorStop(0, `rgba(${er}, ${eg}, ${eb}, 0.24)`);
+  bgGlow.addColorStop(0.55, `rgba(${er}, ${eg}, ${eb}, 0.07)`);
+  bgGlow.addColorStop(1, `rgba(${er}, ${eg}, ${eb}, 0)`);
+  ctx.fillStyle = bgGlow;
+  ctx.fillRect(0, 0, width, height);
+
+  const previewConfig: CharacterConfig = {
+    id: 'weapon-preview',
+    name: 'weapon-preview',
+    suitColor: params.bodyColor,
+    trimColor: params.trimColor,
+    skinColor: '#FFE0C8',
+    headColor: params.bodyColor,
+    visorColor: params.energyColor,
+    bootColor: params.bodyColor,
+    packColor: params.bodyColor,
+    weaponBodyColor: params.bodyColor,
+    weaponTrimColor: params.trimColor,
+    energyColor: params.energyColor,
+    outlineColor: params.outlineColor || '#1D2233',
+    outlineWidth: 1.4,
+    headStyle: 'visor',
+    weaponStyle: params.weaponStyle,
+    weaponMod: params.weaponMod ?? 'none',
+    backStyle: 'pack',
+    showShadow: false,
+    showCapeFlutter: false,
+  };
+
+  const scale = Math.min((width - 6) / 56, (height - 6) / 36);
+
+  ctx.save();
+  ctx.translate(width * 0.5, height * 0.52);
+  ctx.scale(scale, scale);
+  ctx.rotate(-0.2);
+  ctx.translate(-14.2, 0);
+  drawFantasyWeapon(ctx, previewConfig, 0, 0, 1.25, false, -0.65, -0.75, 0.55);
+  ctx.restore();
+}
+
