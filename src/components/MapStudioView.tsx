@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CloudRain,
   Compass,
+  Download,
   Droplets,
   Layers,
   Map as MapIcon,
@@ -17,6 +18,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { ARENA_MAPS_DATA, ISLAND_SHAPES, MAP_STAGES } from '../data/arenaMaps';
+import { downloadArenaMapZipBundle } from '../engine/assetExport';
 import {
   WEATHER_PRESETS,
   WORLD_H,
@@ -106,9 +108,19 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedMap, setSelectedMap] = useState<ArenaMapDefinition>(initialMap);
+  const [exportingMap, setExportingMap] = useState(false);
   const [weatherOverride, setWeatherOverride] = useState<MapWeatherKind | 'auto'>('auto');
   const [weatherIntensity, setWeatherIntensity] = useState<WeatherIntensity>('normal');
   const [inspectorZoom, setInspectorZoom] = useState<1 | 2.6 | 4.8>(1);
+
+  const handleExportMap = async () => {
+    try {
+      setExportingMap(true);
+      await downloadArenaMapZipBundle(selectedMap, '2400x1600');
+    } finally {
+      setExportingMap(false);
+    }
+  };
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const panRef = useRef<{ x: number; y: number }>({
@@ -778,15 +790,26 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
               </div>
             </div>
 
-            {/* Action Button */}
-            <button
-              type="button"
-              onClick={() => onSelectForArena(selectedMap)}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-sm font-bold rounded-lg bg-[#E85D2A] text-white hover:bg-[#D14E1E] transition-colors"
-            >
-              <Play className="w-4 h-4" />
-              <span>اجرای این زمین در میدان تست زنده</span>
-            </button>
+            {/* Action Buttons */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => onSelectForArena(selectedMap)}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 text-sm font-bold rounded-lg bg-[#E85D2A] text-white hover:bg-[#D14E1E] transition-colors"
+              >
+                <Play className="w-4 h-4" />
+                <span>اجرای این زمین در میدان تست زنده</span>
+              </button>
+              <button
+                type="button"
+                disabled={exportingMap}
+                onClick={handleExportMap}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-[#181C26] text-white hover:bg-[#2B303E] transition-colors disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5 text-[#E85D2A]" />
+                <span>{exportingMap ? 'در حال ساخت ZIP نقشه…' : 'خروجی ZIP نقشه (PNG + برخورد + گودوت)'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Details & Lore Card */}

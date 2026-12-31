@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, RotateCcw, RotateCw } from 'lucide-react';
+import { Check, Download, RotateCcw, RotateCw } from 'lucide-react';
 import {
   applyEquipmentToConfig,
   EQUIPMENT_SLOT_META,
@@ -11,6 +11,7 @@ import {
 } from '../data/equipment';
 import { ANIMATION_MAP, CHARACTER_PRESETS, DIRECTIONS } from '../data/presets';
 import { getWeaponsForOwner } from '../data/weapons';
+import { downloadInventoryZipBundle } from '../engine/assetExport';
 import { drawCharacterFrame, drawWeaponIcon } from '../engine/renderer';
 import {
   AnimationState,
@@ -255,6 +256,16 @@ export function InventoryView({
   dirRef.current = previewDir;
 
   const ownerPreset = CHARACTER_PRESETS.find((p) => p.id === activeOwnerId) ?? CHARACTER_PRESETS[0];
+  const [exportingInv, setExportingInv] = useState(false);
+
+  const handleExportOwnerInventory = async () => {
+    try {
+      setExportingInv(true);
+      await downloadInventoryZipBundle([ownerPreset.id], 128);
+    } finally {
+      setExportingInv(false);
+    }
+  };
   const weapons = getWeaponsForOwner(ownerPreset.id);
   const allGear = getEquipmentForOwner(ownerPreset.id);
 
@@ -395,14 +406,25 @@ export function InventoryView({
               هر کاراکتر دارای ۲۰ اسلحه مخصوص و ۳۰ قطعه تجهیزات در ۶ سطح کمیابی (معمولی تا اسطوره‌ای) با ذخیره‌سازی مجزا است
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onResetCharacterInventory(ownerPreset.id)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#3D4556] bg-[#F4F6F9] hover:bg-[#E7EBF2] rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>بازنشانی اینونتوری {ownerPreset.name}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={exportingInv}
+              onClick={handleExportOwnerInventory}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#E85D2A] hover:bg-[#D14E1E] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exportingInv ? 'در حال ساخت…' : `خروجی ZIP ${ownerPreset.name}`}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onResetCharacterInventory(ownerPreset.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#3D4556] bg-[#F4F6F9] hover:bg-[#E7EBF2] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>بازنشانی اینونتوری {ownerPreset.name}</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">

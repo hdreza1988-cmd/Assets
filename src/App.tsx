@@ -13,7 +13,10 @@ import { ARENA_MAPS_DATA } from './data/arenaMaps';
 import {
   BACK_STYLES,
   CHARACTER_PRESETS,
+  ExportDirectionMode,
   HEAD_STYLES,
+  angleToDirectionIndexForMode,
+  getExportDirections,
 } from './data/presets';
 import { getWeaponsForOwner } from './data/weapons';
 import { downloadCompleteZipBundle } from './engine/spriteExport';
@@ -29,6 +32,7 @@ import { ArenaMapDefinition } from './types/map';
 
 const STORAGE_KEY = 'topdown_character_studio_v7';
 const INVENTORIES_STORAGE_KEY = 'topdown_character_inventories_v2';
+const DIR_MODE_STORAGE_KEY = 'topdown_dir_mode_v1';
 
 const VALID_GUN_STYLES = new Set([
   'plasma',
@@ -59,7 +63,7 @@ const RANDOM_PALETTES = [
 ];
 
 const MOBILE_TABS: { id: StudioTab; label: string }[] = [
-  { id: 'turntable', label: '۸ جهت' },
+  { id: 'turntable', label: '۱۶ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان' },
   { id: 'bosses', label: 'باس اژدها' },
@@ -113,11 +117,40 @@ export default function App() {
   const [cellSize, setCellSize] = useState<CellSize>(128);
   const [activeTab, setActiveTab] = useState<StudioTab>('turntable');
   const [activeAnim, setActiveAnim] = useState<AnimationState>('reload');
-  const [activeDir, setActiveDir] = useState<number>(1); // SE looks awesome as initial hero angle!
+  const [dirMode, setDirMode] = useState<ExportDirectionMode>(() => {
+    try {
+      const saved = Number(localStorage.getItem(DIR_MODE_STORAGE_KEY));
+      if (saved === 1 || saved === 8 || saved === 16 || saved === 32) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 16;
+  });
+  const [activeDir, setActiveDir] = useState<number>(2); // SE in 16-dir mode
   const [surfaceBg, setSurfaceBg] = useState<SurfaceBg>('checker');
   const [exporting, setExporting] = useState(false);
   const [arenaSpawnEnemy, setArenaSpawnEnemy] = useState<EnemyDefinition | null>(null);
   const [selectedArenaMap, setSelectedArenaMap] = useState<ArenaMapDefinition>(ARENA_MAPS_DATA[0]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DIR_MODE_STORAGE_KEY, String(dirMode));
+    } catch {
+      // ignore storage errors
+    }
+  }, [dirMode]);
+
+  const handleDirModeChange = (nextMode: ExportDirectionMode) => {
+    const prevDirs = getExportDirections(dirMode === 1 ? 16 : dirMode);
+    const clamped = Math.max(0, Math.min(prevDirs.length - 1, activeDir));
+    const currentAngle = prevDirs[clamped].angleRad;
+    setDirMode(nextMode);
+    if (nextMode === 1) {
+      setActiveDir(0);
+    } else {
+      setActiveDir(angleToDirectionIndexForMode(currentAngle, nextMode));
+    }
+  };
 
   const handleFightEnemyInArena = (enemy: EnemyDefinition) => {
     setArenaSpawnEnemy(enemy);
@@ -225,7 +258,7 @@ export default function App() {
   const handleQuickExportZip = async () => {
     try {
       setExporting(true);
-      await downloadCompleteZipBundle(config, cellSize);
+      await downloadCompleteZipBundle(config, cellSize, { dirMode });
     } finally {
       setExporting(false);
     }
@@ -238,6 +271,7 @@ export default function App() {
         onTabChange={setActiveTab}
         onQuickExportZip={handleQuickExportZip}
         exporting={exporting}
+        dirMode={dirMode}
       />
 
       {/* Mobile tab bar */}
@@ -256,7 +290,7 @@ export default function App() {
                 active ? 'bg-[#E85D2A] text-white' : 'text-[#5A6275] hover:bg-[#F4F6F9]'
               }`}
             >
-              {t.label}
+              {t.id === 'turntable' ? (dirMode === 1 ? '۳۶۰°' : `${dirMode} جهت`) : t.label}
             </button>
           );
         })}
@@ -284,6 +318,8 @@ export default function App() {
             onAnimChange={setActiveAnim}
             activeDir={activeDir}
             onDirChange={setActiveDir}
+            dirMode={dirMode}
+            onDirModeChange={handleDirModeChange}
             surfaceBg={surfaceBg}
             onSurfaceBgChange={setSurfaceBg}
           />
@@ -327,11 +363,23 @@ export default function App() {
         )}
 
         {activeTab === 'sheets' && (
-          <SpriteSheetView config={config} cellSize={cellSize} />
+          <SpriteSheetView
+            config={config}
+            cellSize={cellSize}
+            dirMode={dirMode}
+            onDirModeChange={handleDirModeChange}
+          />
         )}
 
         {activeTab === 'export' && (
-          <ExportView config={config} cellSize={cellSize} />
+          <ExportView
+            config={config}
+            cellSize={cellSize}
+            dirMode={dirMode}
+            onDirModeChange={handleDirModeChange}
+            activeOwnerId={activeOwnerId}
+            activeMap={selectedArenaMap}
+          />
         )}
       </main>
     </div>

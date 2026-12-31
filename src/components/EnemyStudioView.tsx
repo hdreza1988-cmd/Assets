@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Compass,
   Crosshair,
+  Download,
   Flame,
   Gauge,
   Heart,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
 import { DIRECTIONS } from '../data/presets';
+import { downloadEntityZipBundle } from '../engine/assetExport';
 import { drawEnemyFrame } from '../engine/enemyRenderer';
 import { EnemyCategory, EnemyDefinition } from '../types/enemy';
 
@@ -34,6 +36,16 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
   const [inspectorState, setInspectorState] = useState<'idle' | 'walk' | 'attack' | 'hit'>('walk');
   const [attackTriggerTime, setAttackTriggerTime] = useState(0);
   const [zoom, setZoom] = useState<number>(2.0);
+  const [exportingEnemy, setExportingEnemy] = useState(false);
+
+  const handleExportEnemy = async () => {
+    try {
+      setExportingEnemy(true);
+      await downloadEntityZipBundle(selectedEnemy, 128, 16, false);
+    } finally {
+      setExportingEnemy(false);
+    }
+  };
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -388,6 +400,16 @@ export function EnemyStudioView({ onSelectForArena }: EnemyStudioViewProps) {
                   <span>نبرد با این دشمن در میدان تست زنده</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                disabled={exportingEnemy}
+                onClick={handleExportEnemy}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-[#E85D2A]/10 text-[#E85D2A] border border-[#E85D2A]/30 hover:bg-[#E85D2A]/15 transition-colors disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{exportingEnemy ? 'در حال ساخت ZIP…' : 'خروجی ZIP این دشمن (۱۶ جهت + گودوت)'}</span>
+              </button>
             </div>
           </div>
 

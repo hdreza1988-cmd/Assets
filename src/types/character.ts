@@ -53,8 +53,8 @@ export type EquipmentRarity =
 export type CellSize = 64 | 96 | 128 | 192 | 256;
 
 export interface DirectionInfo {
-  index: number; // 0..7
-  code: string;  // S, SE, E, NE, N, NW, W, SW
+  index: number; // 0..(dirCount - 1)
+  code: string;  // S, SE, E, ... (supports 1, 8, 16, 32 dirs)
   labelFa: string;
   angleRad: number; // Screen-space angle (0 = +X East, PI/2 = +Y South)
   shortFa: string;

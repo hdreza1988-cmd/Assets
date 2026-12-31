@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
   Crown,
+  Download,
   Flame,
   Gauge,
   Heart,
@@ -20,6 +21,7 @@ import {
   drawTelegraphedZone,
   getBossSpecialMeta,
 } from '../engine/bossSpecials';
+import { downloadEntityZipBundle } from '../engine/assetExport';
 import { drawDragonBossFrame } from '../engine/dragonRenderer';
 import { DragonBossDefinition, DragonClan } from '../types/dragon';
 import { EnemyDefinition } from '../types/enemy';
@@ -38,6 +40,16 @@ export function BossStudioView({ onSelectForArena }: BossStudioViewProps) {
   const [turntableRunning, setTurntableRunning] = useState(true);
   const [inspectorState, setInspectorState] = useState<'idle' | 'walk' | 'attack' | 'hit'>('walk');
   const [zoom, setZoom] = useState<number>(1.2);
+  const [exportingBoss, setExportingBoss] = useState(false);
+
+  const handleExportBoss = async () => {
+    try {
+      setExportingBoss(true);
+      await downloadEntityZipBundle(selectedBoss, 192, 16, true);
+    } finally {
+      setExportingBoss(false);
+    }
+  };
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateTimerRef = useRef<number | null>(null);
@@ -490,6 +502,16 @@ export function BossStudioView({ onSelectForArena }: BossStudioViewProps) {
                   <span>نبرد با این باس در میدان تست زنده</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                disabled={exportingBoss}
+                onClick={handleExportBoss}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-[#E85D2A]/10 text-[#E85D2A] border border-[#E85D2A]/30 hover:bg-[#E85D2A]/15 transition-colors disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{exportingBoss ? 'در حال ساخت ZIP…' : 'خروجی ZIP این باس (۱۶ جهت + گودوت)'}</span>
+              </button>
             </div>
           </div>
 

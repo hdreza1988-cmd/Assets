@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Download, Grid2x2 } from 'lucide-react';
-import { ANIMATIONS, ANIMATION_MAP, DIRECTIONS } from '../data/presets';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Download, Grid2x2 } from 'lucide-react';
+import {
+  ANIMATIONS,
+  ANIMATION_MAP,
+  ExportDirectionMode,
+  getExportDirections,
+} from '../data/presets';
 import { drawCharacterFrame } from '../engine/renderer';
 import {
   downloadAnimationSheetPng,
@@ -13,10 +18,24 @@ import { AnimationState, CellSize, CharacterConfig } from '../types/character';
 interface SpriteSheetViewProps {
   config: CharacterConfig;
   cellSize: CellSize;
+  dirMode: ExportDirectionMode;
+  onDirModeChange: (mode: ExportDirectionMode) => void;
 }
 
-export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
-  const [selected, setSelected] = useState<AnimationState | 'master'>('reload');
+const SHEET_MODES: { id: ExportDirectionMode; label: string }[] = [
+  { id: 16, label: '۱۶ جهت' },
+  { id: 32, label: '۳۲ جهت' },
+  { id: 8, label: '۸ جهت' },
+  { id: 1, label: '۱ جهت (۳۶۰°)' },
+];
+
+export function SpriteSheetView({
+  config,
+  cellSize,
+  dirMode,
+  onDirModeChange,
+}: SpriteSheetViewProps) {
+  const [selected, setSelected] = useState<AnimationState | 'master'>('walk');
   const [showGrid, setShowGrid] = useState(true);
   const [hovered, setHovered] = useState<{
     anim: AnimationState;
@@ -27,18 +46,30 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const zoomCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const dirs = useMemo(() => getExportDirections(dirMode), [dirMode]);
+  const dirCount = dirs.length;
   const isMaster = selected === 'master';
-  const maxCols = Math.max(...ANIMATIONS.map((a) => a.frameCount));
+  const maxCols = useMemo(() => Math.max(...ANIMATIONS.map((a) => a.frameCount)), []);
   const cols = isMaster ? maxCols : ANIMATION_MAP[selected].frameCount;
-  const rows = isMaster ? ANIMATIONS.length * DIRECTIONS.length : DIRECTIONS.length;
+  const rows = isMaster ? ANIMATIONS.length * dirCount : dirCount;
+
+  const outW = cols * cellSize;
+  const outH = rows * cellSize;
+  const exceedsGodotLimit = outW > 16384 || outH > 16384;
+
+  // Guard against overly huge preview canvases when inspecting 32-direction master sheets
+  const previewMasterBlocked = isMaster && dirCount === 32;
 
   useEffect(() => {
+    if (previewMasterBlocked) return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
-    const renderCell = isMaster ? 36 : 52;
+    const renderCell = isMaster
+      ? dirCount === 16 ? 24 : 36
+      : dirCount === 32 ? 32 : dirCount === 16 ? 40 : 52;
     const source = isMaster
-      ? renderMasterSheetCanvas(config, renderCell as CellSize).canvas
-      : renderAnimationSheetCanvas(config, selected, renderCell as CellSize);
+      ? renderMasterSheetCanvas(config, renderCell as CellSize, { dirMode }).canvas
+      : renderAnimationSheetCanvas(config, selected, renderCell as CellSize, { dirMode });
 
     canvas.width = source.width;
     canvas.height = source.height;
@@ -57,7 +88,7 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
         ctx.stroke();
       }
       for (let r = 0; r <= rows; r++) {
-        const heavy = isMaster && r % 8 === 0;
+        const heavy = isMaster && r % dirCount === 0;
         ctx.strokeStyle = heavy ? '#E85D2A' : 'rgba(24, 28, 38, 0.22)';
         ctx.lineWidth = heavy ? 2 : 1;
         ctx.beginPath();
@@ -66,21 +97,22 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
         ctx.stroke();
       }
 
-      // Row direction labels cleanly drawn at edge
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.font = `bold ${renderCell <= 26 ? 9 : 11}px JetBrains Mono, monospace`;
       for (let r = 0; r < rows; r++) {
-        const dirIdx = r % 8;
-        const d = DIRECTIONS[dirIdx];
-        const label = isMaster && dirIdx === 0
-          ? `${ANIMATIONS[Math.floor(r / 8)].id.toUpperCase()} · ${d.code}`
-          : d.code;
-        ctx.fillStyle = 'rgba(24, 28, 38, 0.72)';
-        ctx.fillRect(4, r * renderCell + 4, isMaster && dirIdx === 0 ? 78 : 26, 16);
+        const dirIdx = r % dirCount;
+        const d = dirs[dirIdx];
+        const label =
+          isMaster && dirIdx === 0
+            ? `${ANIMATIONS[Math.floor(r / dirCount)].id.toUpperCase()} · ${d.code}`
+            : d.code;
+        const padW = isMaster && dirIdx === 0 ? 74 : Math.max(30, label.length * 7 + 8);
+        ctx.fillStyle = 'rgba(24, 28, 38, 0.74)';
+        ctx.fillRect(3, r * renderCell + 3, padW, renderCell <= 26 ? 13 : 16);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(label, 8, r * renderCell + 15.5);
+        ctx.fillText(label, 6, r * renderCell + (renderCell <= 26 ? 12 : 14.5));
       }
     }
-  }, [config, selected, showGrid, isMaster, cols, rows]);
+  }, [config, selected, showGrid, isMaster, cols, rows, dirMode, dirCount, dirs, previewMasterBlocked]);
 
   useEffect(() => {
     if (!hovered) return;
@@ -88,12 +120,23 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const safeDir = Math.max(0, Math.min(dirs.length - 1, hovered.dir));
     const sz = 148;
     canvas.width = sz;
     canvas.height = sz;
     ctx.clearRect(0, 0, sz, sz);
-    drawCharacterFrame(ctx, sz / 2, sz / 2, 132, config, hovered.anim, hovered.dir, hovered.frame);
-  }, [hovered, config]);
+    drawCharacterFrame(
+      ctx,
+      sz / 2,
+      sz / 2,
+      132,
+      config,
+      hovered.anim,
+      0,
+      hovered.frame,
+      dirs[safeDir].angleRad
+    );
+  }, [hovered, config, dirs]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -103,10 +146,10 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
     const r = Math.max(0, Math.min(rows - 1, Math.floor(yPct * rows)));
 
     if (isMaster) {
-      const animIdx = Math.floor(r / 8);
+      const animIdx = Math.floor(r / dirCount);
       const anim = ANIMATIONS[animIdx];
-      const dir = r % 8;
-      if (c < anim.frameCount) {
+      const dir = r % dirCount;
+      if (anim && c < anim.frameCount) {
         setHovered({ anim: anim.id, dir, frame: c });
       } else {
         setHovered(null);
@@ -116,8 +159,7 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
     }
   };
 
-  const outW = cols * cellSize;
-  const outH = rows * cellSize;
+  const safeHoveredDir = hovered ? Math.max(0, Math.min(dirs.length - 1, hovered.dir)) : 0;
 
   return (
     <div className="flex-1 min-w-0 p-4 lg:p-6 space-y-5">
@@ -151,11 +193,31 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
                 : 'text-[#E85D2A] hover:bg-[#E85D2A]/10'
             }`}
           >
-            شیت جامع (همه ۴۸ ردیف)
+            شیت جامع ({ANIMATIONS.length * dirCount} ردیف)
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-white border border-[#DDE2EA] rounded-lg">
+            {SHEET_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setHovered(null);
+                  onDirModeChange(m.id);
+                }}
+                className={`px-2.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+                  dirMode === m.id
+                    ? 'bg-[#E85D2A] text-white'
+                    : 'text-[#4A5264] hover:bg-[#F4F6F9]'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setShowGrid((g) => !g)}
@@ -171,12 +233,13 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
 
           <button
             type="button"
+            disabled={exceedsGodotLimit}
             onClick={() =>
               isMaster
-                ? downloadMasterSheetPng(config, cellSize)
-                : downloadAnimationSheetPng(config, selected, cellSize)
+                ? downloadMasterSheetPng(config, cellSize, { dirMode })
+                : downloadAnimationSheetPng(config, selected, cellSize, { dirMode })
             }
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#181C26] hover:bg-[#2B3142] rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[#181C26] hover:bg-[#2B3142] rounded-lg transition-colors whitespace-nowrap disabled:opacity-45"
           >
             <Download className="w-3.5 h-3.5" />
             <span>
@@ -186,6 +249,15 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
         </div>
       </div>
 
+      {exceedsGodotLimit && (
+        <div className="flex items-start gap-2 p-3 rounded-lg bg-[#FFF4E5] border border-[#F5C584] text-[#8A4B08] text-xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            ابعاد شیت ({outW}×{outH}px) از سقف بافت GPU گودوت (16384px) بیشتر است. یکی از انیمیشن‌های جداگانه را انتخاب و دانلود کنید (همه شیت‌های جداگانه ۳۲ جهته در گودوت پشتیبانی می‌شوند).
+          </span>
+        </div>
+      )}
+
       {/* Main Sheet Preview + Hovered Cell Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-9 bg-white border border-[#DDE2EA] rounded-xl overflow-hidden">
@@ -193,8 +265,8 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
             <div className="flex items-center gap-2">
               <span className="font-bold text-[#181C26]">
                 {isMaster
-                  ? 'شیت کامل ۶ انیمیشن در ۸ جهت'
-                  : `شیت ${ANIMATION_MAP[selected].labelFa} در ۸ جهت`}
+                  ? `شیت کامل ۶ انیمیشن در ${dirCount} جهت`
+                  : `شیت ${ANIMATION_MAP[selected].labelFa} در ${dirCount} جهت`}
               </span>
               <span className="text-[#B4BCCB]" aria-hidden="true">·</span>
               <span className="font-mono tabular-nums text-[#5A6275]">
@@ -205,16 +277,38 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
                 خروجی {outW}×{outH}px
               </span>
             </div>
-            <span className="text-[#6D7688]">ترتیب ردیف‌ها: S, SE, E, NE, N, NW, W, SW</span>
+            <span className="text-[#6D7688]">
+              {dirCount === 1
+                ? 'جهت: E (۰° — آماده چرخش ۳۶۰°)'
+                : `گام زاویه: ${Math.round((360 / dirCount) * 100) / 100}°`}
+            </span>
           </div>
 
           <div className="p-4 checker-bg overflow-auto max-h-[640px]">
-            <canvas
-              ref={previewCanvasRef}
-              onMouseMove={handleMouseMove}
-              onMouseLeave={() => setHovered(null)}
-              className="max-w-full h-auto block mx-auto cursor-crosshair"
-            />
+            {previewMasterBlocked ? (
+              <div className="py-16 px-6 text-center space-y-3 bg-white/90 rounded-lg border border-[#DDE2EA]">
+                <p className="text-sm font-bold text-[#181C26]">
+                  پیش‌نمایش هم‌زمان شیت جامع ۳۲ جهته (۱۹۲ ردیف) بسیار سنگین است
+                </p>
+                <p className="text-xs text-[#5A6275]">
+                  برای بررسی فریم‌ها و دانلود تمیز برای گودوت، یکی از انیمیشن‌های بالا (ایستادن، حرکت، شلیک، ریلود، ضربه یا مرگ) را انتخاب کنید تا همه ۳۲ ردیف آن با جزئیات نمایش داده شوند.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelected('walk')}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#E85D2A] rounded-lg hover:bg-[#D14E1E]"
+                >
+                  مشاهده شیت حرکت (۳۲ ردیف)
+                </button>
+              </div>
+            ) : (
+              <canvas
+                ref={previewCanvasRef}
+                onMouseMove={handleMouseMove}
+                onMouseLeave={() => setHovered(null)}
+                className="max-w-full h-auto block mx-auto cursor-crosshair"
+              />
+            )}
           </div>
         </div>
 
@@ -246,7 +340,13 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
                 <div className="flex items-center justify-between">
                   <dt className="text-[#5A6275]">جهت</dt>
                   <dd className="font-bold text-[#181C26]">
-                    {DIRECTIONS[hovered.dir].labelFa} ({DIRECTIONS[hovered.dir].code})
+                    {dirs[safeHoveredDir].labelFa}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-[#5A6275]">ردیف جهت</dt>
+                  <dd className="font-mono tabular-nums font-bold text-[#E85D2A]">
+                    {safeHoveredDir} ({dirs[safeHoveredDir].code})
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
@@ -260,8 +360,8 @@ export function SpriteSheetView({ config, cellSize }: SpriteSheetViewProps) {
                   <dd className="font-mono tabular-nums text-[#5A6275]">
                     {hovered.frame * cellSize},{' '}
                     {(isMaster
-                      ? ANIMATIONS.findIndex((a) => a.id === hovered.anim) * 8 + hovered.dir
-                      : hovered.dir) * cellSize}
+                      ? ANIMATIONS.findIndex((a) => a.id === hovered.anim) * dirCount + safeHoveredDir
+                      : safeHoveredDir) * cellSize}
                   </dd>
                 </div>
               </dl>

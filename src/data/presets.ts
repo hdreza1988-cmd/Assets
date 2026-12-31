@@ -510,3 +510,85 @@ export const COMPASS_GRID_LAYOUT: (number | null)[][] = [
   [6, null, 2], // W, CENTER, E
   [7, 0, 1], // SW, S, SE
 ];
+
+export type ExportDirectionMode = 1 | 8 | 16 | 32;
+
+const DIR_16_CODES = [
+  'S', 'SSE', 'SE', 'ESE',
+  'E', 'ENE', 'NE', 'NNE',
+  'N', 'NNW', 'NW', 'WNW',
+  'W', 'WSW', 'SW', 'SSW',
+] as const;
+
+const DIR_16_LABELS_FA = [
+  'جنوب', 'جنوب‌جنوب‌شرقی', 'جنوب‌شرقی', 'شرق‌جنوب‌شرقی',
+  'شرق', 'شرق‌شمال‌شرقی', 'شمال‌شرقی', 'شمال‌شمال‌شرقی',
+  'شمال', 'شمال‌شمال‌غربی', 'شمال‌غربی', 'غرب‌شمال‌غربی',
+  'غرب', 'غرب‌جنوب‌غربی', 'جنوب‌غربی', 'جنوب‌جنوب‌غربی',
+] as const;
+
+const DIR_32_CODES = [
+  'S', 'SbE', 'SSE', 'SEbS', 'SE', 'SEbE', 'ESE', 'EbS',
+  'E', 'EbN', 'ENE', 'NEbE', 'NE', 'NEbN', 'NNE', 'NbE',
+  'N', 'NbW', 'NNW', 'NWbN', 'NW', 'NWbW', 'WNW', 'WbN',
+  'W', 'WbS', 'WSW', 'SWbW', 'SW', 'SWbS', 'SSW', 'SbW',
+] as const;
+
+const DIR_32_LABELS_FA = [
+  'جنوب', 'جنوب‌به‌شرق', 'جنوب‌جنوب‌شرقی', 'ج‌ش‌به‌جنوب',
+  'جنوب‌شرقی', 'ج‌ش‌به‌شرق', 'شرق‌جنوب‌شرقی', 'شرق‌به‌جنوب',
+  'شرق', 'شرق‌به‌شمال', 'شرق‌شمال‌شرقی', 'ش‌ش‌به‌شرق',
+  'شمال‌شرقی', 'ش‌ش‌به‌شمال', 'شمال‌شمال‌شرقی', 'شمال‌به‌شرق',
+  'شمال', 'شمال‌به‌غرب', 'شمال‌شمال‌غربی', 'ش‌غ‌به‌شمال',
+  'شمال‌غربی', 'ش‌غ‌به‌غرب', 'غرب‌شمال‌غربی', 'غرب‌به‌شمال',
+  'غرب', 'غرب‌به‌جنوب', 'غرب‌جنوب‌غربی', 'ج‌غ‌به‌غرب',
+  'جنوب‌غربی', 'ج‌غ‌به‌جنوب', 'جنوب‌جنوب‌غربی', 'جنوب‌به‌غرب',
+] as const;
+
+const DIRECTIONS_1: DirectionInfo[] = [
+  { index: 0, code: 'E', labelFa: 'شرق (۰° — چرخش ۳۶۰°)', shortFa: '۰°', angleRad: 0 },
+];
+
+function buildCompassDirections(codes: readonly string[], labelsFa: readonly string[]): DirectionInfo[] {
+  const count = codes.length;
+  return codes.map((code, i) => {
+    const raw = Math.PI / 2 - (i * Math.PI * 2) / count;
+    const angleRad = Math.atan2(Math.sin(raw), Math.cos(raw));
+    const deg = Math.round(((angleRad * 180) / Math.PI) * 10) / 10;
+    return {
+      index: i,
+      code,
+      labelFa: `${labelsFa[i]} (${deg}°)`,
+      shortFa: code,
+      angleRad,
+    };
+  });
+}
+
+export const DIRECTIONS_16: DirectionInfo[] = buildCompassDirections(DIR_16_CODES, DIR_16_LABELS_FA);
+export const DIRECTIONS_32: DirectionInfo[] = buildCompassDirections(DIR_32_CODES, DIR_32_LABELS_FA);
+
+/** Returns direction metadata for any studio/export mode (1-dir 360°, 8-dir, 16-dir, or 32-dir) */
+export function getExportDirections(mode: ExportDirectionMode): DirectionInfo[] {
+  if (mode === 1) return DIRECTIONS_1;
+  if (mode === 16) return DIRECTIONS_16;
+  if (mode === 32) return DIRECTIONS_32;
+  return DIRECTIONS;
+}
+
+/**
+ * Gapless snapping of any 360° angleRad to the nearest direction row index [0..mode-1].
+ * Matches Godot 4: `posmod(roundi((PI * 0.5 - dir.angle()) / (TAU / mode)), mode)`.
+ */
+export function angleToDirectionIndexForMode(angleRad: number, mode: ExportDirectionMode): number {
+  if (mode === 1) return 0;
+  const step = (Math.PI * 2) / mode;
+  const idx = Math.round((Math.PI * 0.5 - angleRad) / step);
+  return ((idx % mode) + mode) % mode;
+}
+
+/** Converts a direction angle from screen space to intuitive 0..360° clockwise display (0° = N or 0° = E) */
+export function formatScreenAngleDeg(angleRad: number): string {
+  const deg = ((((angleRad * 180) / Math.PI) % 360) + 360) % 360;
+  return `${Math.round(deg * 100) / 100}°`;
+}

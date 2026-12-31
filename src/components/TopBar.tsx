@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { ExportDirectionMode } from '../data/presets';
 import { StudioTab } from '../types/character';
 
 interface TopBarProps {
@@ -6,10 +7,11 @@ interface TopBarProps {
   onTabChange: (tab: StudioTab) => void;
   onQuickExportZip: () => void;
   exporting: boolean;
+  dirMode: ExportDirectionMode;
 }
 
 const NAV_TABS: { id: StudioTab; label: string }[] = [
-  { id: 'turntable', label: '۸ جهت' },
+  { id: 'turntable', label: '۱۶ جهت' },
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان (۵۰)' },
   { id: 'bosses', label: 'باس اژدها (۵۰)' },
@@ -19,7 +21,8 @@ const NAV_TABS: { id: StudioTab; label: string }[] = [
   { id: 'export', label: 'خروجی بازی' },
 ];
 
-export function TopBar({ activeTab, onTabChange, onQuickExportZip, exporting }: TopBarProps) {
+export function TopBar({ activeTab, onTabChange, onQuickExportZip, exporting, dirMode }: TopBarProps) {
+  const dirLabel = dirMode === 1 ? '۳۶۰°' : `${dirMode} جهت`;
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-4 h-16 px-4 lg:px-6 bg-white border-b border-[#DDE2EA]">
       {/* Zone 1: Single-element brand wordmark */}
@@ -40,7 +43,7 @@ export function TopBar({ activeTab, onTabChange, onQuickExportZip, exporting }: 
                 active ? 'text-[#181C26]' : 'text-[#5A6275] hover:text-[#181C26]'
               }`}
             >
-              {tab.label}
+              {tab.id === 'turntable' ? dirLabel : tab.label}
               {active && (
                 <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E85D2A]" />
               )}
