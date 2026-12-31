@@ -10,22 +10,26 @@ export type MapBiome =
   | 'sky_floating'
   | 'cosmic_crystal';
 
-export type MapLayoutArchetype =
-  | 'river_bridge'
-  | 'twin_lakes'
-  | 'ruined_village'
-  | 'forest_glade'
-  | 'citadel_courtyard'
-  | 'crossroads'
-  | 'canyon_pass'
-  | 'sacred_ring'
-  | 'archipelago'
-  | 'fortress_plaza'
-  | 'winding_creek'
-  | 'crater_basin'
-  | 'twin_towers'
-  | 'meadow_brook'
-  | 'abyssal_sanctum';
+export type MapIslandShape =
+  | 'four_quad_cross'
+  | 'twin_halves'
+  | 'three_step_chain'
+  | 'central_citadel_ring'
+  | 'five_archipelago'
+  | 'hourglass_strait'
+  | 'crescent_atoll'
+  | 'diamond_islands'
+  | 'forest_clearings_4'
+  | 'six_stepping_stones'
+  | 'split_trident'
+  | 'dual_bastions_center'
+  | 'seven_lagoon_isles'
+  | 'serpent_bank_islands'
+  | 'grand_sanctum_crossroads';
+
+export type MapLayoutArchetype = MapIslandShape;
+
+export type MapDividerKind = 'sea' | 'wide_river' | 'deep_canyon' | 'dense_forest';
 
 export type MapTreeStyle =
   | 'lush'
@@ -54,6 +58,16 @@ export type MapWeatherKind =
   | 'stars'
   | 'magic_rain'
   | 'leaves';
+
+export interface MapStageMeta {
+  stage: number; // 1..15
+  id: string;
+  labelFa: string;
+  shortLabelFa: string;
+  descFa: string;
+  color: string;
+  biome: MapBiome;
+}
 
 export interface MapPalette {
   groundBase: string;
@@ -95,13 +109,19 @@ export interface MapFeatures {
 
 export interface ArenaMapDefinition {
   id: string;
-  index: number; // 1..150
+  index: number; // 1..225
+  stage: number; // 1..15
+  stageMapIndex: number; // 1..15 within stage
+  stageNameFa: string;
   seed: number;
   nameFa: string;
   biome: MapBiome;
   biomeFa: string;
-  layout: MapLayoutArchetype;
+  climateFa: string;
+  layout: MapIslandShape;
   layoutFa: string;
+  dividerKind: MapDividerKind;
+  dividerFa: string;
   treeStyle: MapTreeStyle;
   waterKind: MapWaterKind;
   weather: MapWeatherKind;

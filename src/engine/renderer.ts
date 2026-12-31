@@ -1151,20 +1151,38 @@ function drawCartoonArm(
   ctx.quadraticCurveTo(mx + lx * 1.4, my + ly * 1.4, tx + lx * 1.2, ty + ly * 1.2);
   ctx.stroke();
 
-  // Sculpted gauntlet wrist cuff with tinted inner rim
-  const cuffX = tx - (tx - mx) * 0.23;
-  const cuffY = ty - (ty - my) * 0.23;
-  ctx.fillStyle = makeLitGrad(ctx, cuffX, cuffY, 4.2, trimColor, lx, ly, 0.36, -0.24);
-  ctx.strokeStyle = shadeColor(trimColor, -0.42);
-  ctx.lineWidth = ow * 0.65;
+  // Folded gauntlet wrist cuff with trim piping & twin brass micro-rivets
+  const cuffX = tx - (tx - mx) * 0.27;
+  const cuffY = ty - (ty - my) * 0.27;
+  const armAng = Math.atan2(ty - my, tx - mx);
+  ctx.save();
+  ctx.translate(cuffX, cuffY);
+  ctx.rotate(armAng);
+  ctx.fillStyle = makeLitGrad(ctx, 0, 0, 3.8, trimColor, lx, ly, 0.36, -0.24);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = ow * 0.68;
   ctx.beginPath();
-  ctx.arc(cuffX, cuffY, 3.9, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 2.55, 3.85, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  // Cuff trim lip + twin brass rivets
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+  ctx.lineWidth = ow * 0.32;
+  ctx.beginPath();
+  ctx.arc(0.4, 0, 2.6, -0.9, 0.9);
+  ctx.stroke();
+  ctx.fillStyle = '#FFE4A0';
+  [-2.0, 2.0].forEach((ry) => {
+    ctx.beginPath();
+    ctx.arc(-0.4, ry, 0.52, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
   ctx.restore();
 }
 
-/** Dainty gloved hand with thumb detail, variant ornament, and glossy specular bead */
+/** High-craft cartoon gauntlet glove with armored backplate, micro-stitching, rivets, thumb gusset seam, and rarity filigree */
 function drawHand(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1176,65 +1194,215 @@ function drawHand(
   ly: number,
   r = 4.2,
   variant = 0,
-  energyColor = '#FFFFFF'
+  energyColor = '#FFFFFF',
+  angle = 0,
+  handSide: -1 | 1 = 1,
+  trimColor?: string
 ) {
   ctx.save();
+  ctx.translate(x, y);
   if (variant >= 4) {
-    drawGlowBloom(ctx, x, y, r * (variant === 5 ? 2.5 : 2.1), energyColor, variant === 5 ? 0.44 : 0.34);
+    drawGlowBloom(ctx, 0, 0, r * (variant === 5 ? 2.55 : 2.15), energyColor, variant === 5 ? 0.44 : 0.34);
   }
-  ctx.fillStyle = makeLitGrad(ctx, x, y, r, color, lx, ly, 0.38, -0.26);
+  ctx.rotate(angle);
+  ctx.scale(1, handSide);
+
+  // Transform world key-light into local rotated/mirrored glove space
+  const cosA = Math.cos(-angle);
+  const sinA = Math.sin(-angle);
+  const localLx = lx * cosA - ly * sinA;
+  const localLy = (lx * sinA + ly * cosA) * handSide;
+
+  const accent = trimColor ?? energyColor;
+  const darkSeam = shadeColor(color, -0.45);
+  const plateDark = shadeColor(color, -0.22);
+  const plateLit = shadeColor(color, 0.24);
+  const stitchCol = shadeColor(color, 0.46);
+
+  // 1. Sleek sculpted gauntlet mitten silhouette with integrated thumb contour (no protruding fingers)
+  ctx.fillStyle = makeLitGrad(ctx, 0, 0, r * 1.12, color, localLx, localLy, 0.38, -0.28);
   ctx.strokeStyle = outline;
-  ctx.lineWidth = ow * 0.85;
+  ctx.lineWidth = ow * 0.86;
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.moveTo(-r * 0.82, -r * 0.54);
+  // Integrated thumb swell on inner side (-y)
+  ctx.quadraticCurveTo(-r * 0.48, -r * 1.06, r * 0.08, -r * 0.96);
+  ctx.quadraticCurveTo(r * 0.38, -r * 0.90, r * 0.48, -r * 0.68);
+  // Tapered armored glove toe / knuckle dome
+  ctx.quadraticCurveTo(r * 1.18, -r * 0.54, r * 1.14, 0);
+  ctx.quadraticCurveTo(r * 1.16, r * 0.68, r * 0.36, r * 0.86);
+  ctx.quadraticCurveTo(-r * 0.48, r * 0.94, -r * 0.82, r * 0.56);
+  ctx.quadraticCurveTo(-r * 0.98, 0, -r * 0.82, -r * 0.54);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Delicate finger separation creases
-  ctx.strokeStyle = shadeColor(color, -0.34);
-  ctx.lineWidth = ow * 0.42;
+  // 2. Thumb gusset piping & wrist collar seam
+  ctx.strokeStyle = darkSeam;
+  ctx.lineWidth = Math.max(0.45, ow * 0.36);
   ctx.beginPath();
-  ctx.moveTo(x + r * 0.2, y - r * 0.45);
-  ctx.lineTo(x + r * 0.88, y - r * 0.15);
-  ctx.moveTo(x + r * 0.2, y + r * 0.45);
-  ctx.lineTo(x + r * 0.88, y + r * 0.15);
+  ctx.moveTo(-r * 0.28, -r * 0.44);
+  ctx.quadraticCurveTo(r * 0.04, -r * 0.56, r * 0.44, -r * 0.66);
   ctx.stroke();
 
-  // Variant 2 or 5: Tiny claw/gauntlet spikes
-  if (variant === 2 || variant === 5) {
-    ctx.fillStyle = variant === 5 ? '#FFE8A3' : '#FFF7EB';
+  // 3. Inset sculpted leather / armored backhand knuckle plate
+  const plateGrad = ctx.createLinearGradient(-r * 0.35, -r * 0.5, r * 0.72, r * 0.5);
+  plateGrad.addColorStop(0, plateLit);
+  plateGrad.addColorStop(0.55, color);
+  plateGrad.addColorStop(1, plateDark);
+  ctx.fillStyle = plateGrad;
+  ctx.strokeStyle = darkSeam;
+  ctx.lineWidth = Math.max(0.48, ow * 0.42);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.34, -r * 0.40);
+  ctx.quadraticCurveTo(r * 0.16, -r * 0.56, r * 0.66, -r * 0.40);
+  ctx.quadraticCurveTo(r * 0.86, 0, r * 0.64, r * 0.44);
+  ctx.quadraticCurveTo(r * 0.16, r * 0.58, -r * 0.34, r * 0.42);
+  ctx.quadraticCurveTo(-r * 0.48, 0, -r * 0.34, -r * 0.40);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Beveled sunlit rim highlight along upper edge of backhand plate
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.46)';
+  ctx.lineWidth = Math.max(0.4, ow * 0.32);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.26, -r * 0.34);
+  ctx.quadraticCurveTo(r * 0.18, -r * 0.48, r * 0.58, -r * 0.34);
+  ctx.stroke();
+
+  // 4. Fine saddle-stitching embroidery along outer glove perimeter
+  ctx.save();
+  ctx.strokeStyle = stitchCol;
+  ctx.lineWidth = Math.max(0.36, ow * 0.30);
+  ctx.setLineDash([1.0, 1.15]);
+  ctx.beginPath();
+  ctx.arc(r * 0.06, 0.05 * r, r * 0.72, -0.78, 0.88);
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. Twin subtle leather knuckle fold crease + metallic micro-rivets
+  ctx.strokeStyle = darkSeam;
+  ctx.lineWidth = Math.max(0.4, ow * 0.30);
+  ctx.beginPath();
+  ctx.arc(r * 0.18, 0, r * 0.44, -0.58, 0.58);
+  ctx.stroke();
+
+  const rivetColor = variant >= 4 ? '#FFE599' : variant === 2 ? '#F1F5F9' : accent;
+  [
+    [-r * 0.52, -r * 0.32],
+    [-r * 0.52, r * 0.34],
+  ].forEach(([rx, ry]) => {
+    ctx.fillStyle = rivetColor;
+    ctx.strokeStyle = darkSeam;
+    ctx.lineWidth = Math.max(0.32, ow * 0.25);
+    ctx.beginPath();
+    ctx.arc(rx, ry, 0.54, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // 6. Rarity craftsmanship variants (0..5)
+  if (variant === 1) {
+    // Uncommon: Fine V-chevron trim piping & inlaid center gem
+    ctx.strokeStyle = energyColor;
+    ctx.lineWidth = ow * 0.46;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.14, -r * 0.34);
+    ctx.lineTo(r * 0.42, 0);
+    ctx.lineTo(-r * 0.14, r * 0.34);
+    ctx.stroke();
+    ctx.fillStyle = energyColor;
+    ctx.beginPath();
+    ctx.arc(r * 0.12, 0, 1.05, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (variant === 2) {
+    // Rare: Beveled armored steel knuckle guard + 3 polished rivets
+    ctx.fillStyle = makeLitGrad(ctx, r * 0.48, 0, r * 0.45, '#E2E8F0', localLx, localLy, 0.45, -0.25);
     ctx.strokeStyle = outline;
-    ctx.lineWidth = ow * 0.45;
-    [-1, 1].forEach((side) => {
+    ctx.lineWidth = Math.max(0.42, ow * 0.38);
+    ctx.beginPath();
+    ctx.moveTo(r * 0.32, -r * 0.46);
+    ctx.quadraticCurveTo(r * 0.92, -r * 0.36, r * 0.94, 0);
+    ctx.quadraticCurveTo(r * 0.92, r * 0.36, r * 0.32, r * 0.46);
+    ctx.quadraticCurveTo(r * 0.46, 0, r * 0.32, -r * 0.46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    [-r * 0.25, 0, r * 0.25].forEach((ky) => {
       ctx.beginPath();
-      ctx.moveTo(x + r * 0.65, y + side * 1.4);
-      ctx.lineTo(x + r * 1.48, y + side * 1.9);
-      ctx.lineTo(x + r * 0.72, y + side * 0.4);
+      ctx.arc(r * 0.56, ky, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (variant === 3) {
+    // Epic: Glowing etched arcane rune arc & twin sigil nodes
+    ctx.strokeStyle = energyColor;
+    ctx.lineWidth = ow * 0.62;
+    ctx.beginPath();
+    ctx.arc(r * 0.08, 0, r * 0.40, -0.95, 0.95);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    [-r * 0.30, r * 0.30].forEach((sy) => {
+      ctx.beginPath();
+      ctx.arc(r * 0.28, sy, 0.68, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (variant === 4) {
+    // Legendary: Gilded royal filigree arc & radiant central medallion
+    ctx.strokeStyle = '#FFE082';
+    ctx.lineWidth = ow * 0.58;
+    ctx.beginPath();
+    ctx.arc(r * 0.06, 0, r * 0.46, -1.05, 1.05);
+    ctx.stroke();
+    ctx.fillStyle = energyColor;
+    ctx.strokeStyle = '#8A5200';
+    ctx.lineWidth = Math.max(0.35, ow * 0.28);
+    ctx.beginPath();
+    ctx.arc(r * 0.14, 0, 1.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (variant === 5) {
+    // Mythic: Golden filigree frame, twin wing spurs & 4-point star jewel inlay
+    ctx.strokeStyle = '#FFE599';
+    ctx.lineWidth = ow * 0.62;
+    ctx.beginPath();
+    ctx.arc(r * 0.08, 0, r * 0.48, -1.15, 1.15);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFE8A3';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = Math.max(0.36, ow * 0.32);
+    [-1, 1].forEach((s) => {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.10, s * r * 0.62);
+      ctx.lineTo(-r * 0.52, s * r * 1.02);
+      ctx.lineTo(r * 0.18, s * r * 0.72);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     });
-  }
 
-  // Subtle tinted glove seam arc or rune ring
-  ctx.strokeStyle = variant === 1 || variant >= 4 ? energyColor : shadeColor(color, -0.38);
-  ctx.lineWidth = variant === 3 || variant === 5 ? ow * 0.78 : ow * 0.42;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 0.6, -0.8, 0.8);
-  ctx.stroke();
-
-  // Variant 1 or 5: Center knuckle gem / star
-  if (variant === 1 || variant === 5) {
-    ctx.fillStyle = variant === 5 ? '#FFFFFF' : energyColor;
-    ctx.beginPath();
-    ctx.arc(x + 0.8, y, variant === 5 ? 1.55 : 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = energyColor;
+    ctx.lineWidth = Math.max(0.35, ow * 0.3);
+    drawStar(ctx, r * 0.16, 0, 4, 1.85, 0.72, 0);
     ctx.fill();
+    ctx.stroke();
   }
 
-  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  // 7. Glossy cartoon specular highlights on thumb & knuckle ridge
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.beginPath();
-  ctx.arc(x + lx * r * 0.34, y + ly * r * 0.34, r * 0.26, 0, Math.PI * 2);
+  ctx.arc(r * 0.12 + localLx * r * 0.24, localLy * r * 0.22, r * 0.21, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+  ctx.beginPath();
+  ctx.arc(-r * 0.14, -r * 0.72, r * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.restore();
 }
 
@@ -4908,8 +5076,42 @@ export function drawCharacterFrame(
     if (pose.leftHandMode === 'insert' && pose.magInsertOffset < -1) {
       drawEnergyCore(ctx, targetLX + 2, targetLY + 1, config.energyColor, config.outlineColor, ow, 0, 0.88);
     }
-    drawHand(ctx, targetLX, targetLY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.2, gloveVar, config.energyColor);
-    drawHand(ctx, rGripX, rGripY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.1, gloveVar, config.energyColor);
+    const leftHandAngle =
+      pose.foregripBlend < 0.42
+        ? pose.gunRot + 0.18
+        : Math.atan2(targetLY - -14.2, targetLX - 1);
+    drawHand(
+      ctx,
+      targetLX,
+      targetLY,
+      gloveCol,
+      config.outlineColor,
+      ow * 0.9,
+      lx,
+      ly,
+      4.35,
+      gloveVar,
+      config.energyColor,
+      leftHandAngle,
+      -1,
+      config.trimColor
+    );
+    drawHand(
+      ctx,
+      rGripX,
+      rGripY,
+      gloveCol,
+      config.outlineColor,
+      ow * 0.9,
+      lx,
+      ly,
+      4.25,
+      gloveVar,
+      config.energyColor,
+      pose.gunRot,
+      1,
+      config.trimColor
+    );
 
     const barrelLen =
       config.weaponStyle === 'sniper'
@@ -4972,8 +5174,10 @@ export function drawCharacterFrame(
     const gloveVar = config.glovesVariant ?? 0;
     drawCartoonArm(ctx, 1, -15.5, pose.leftHandX, pose.leftHandY, -1, config.suitColor, gloveCol, config.outlineColor, ow, lx, ly);
     drawCartoonArm(ctx, 1, 15.5, pose.rightHandX, pose.rightHandY, 1, config.suitColor, gloveCol, config.outlineColor, ow, lx, ly);
-    drawHand(ctx, pose.leftHandX, pose.leftHandY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.4, gloveVar, config.energyColor);
-    drawHand(ctx, pose.rightHandX, pose.rightHandY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.4, gloveVar, config.energyColor);
+    const leftAngle = Math.atan2(pose.leftHandY - -15.5, pose.leftHandX - 1);
+    const rightAngle = Math.atan2(pose.rightHandY - 15.5, pose.rightHandX - 1);
+    drawHand(ctx, pose.leftHandX, pose.leftHandY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.5, gloveVar, config.energyColor, leftAngle, -1, config.trimColor);
+    drawHand(ctx, pose.rightHandX, pose.rightHandY, gloveCol, config.outlineColor, ow * 0.9, lx, ly, 4.5, gloveVar, config.energyColor, rightAngle, 1, config.trimColor);
   }
 
   // Ejected spent energy magazine during reload

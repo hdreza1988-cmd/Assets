@@ -1,4 +1,4 @@
-import { ArenaMapDefinition, MapTreeStyle, MapWeatherKind } from '../types/map';
+import { ArenaMapDefinition, MapDividerKind, MapTreeStyle, MapWeatherKind } from '../types/map';
 
 export const WORLD_W = 9000;
 export const WORLD_H = 6000;
@@ -76,6 +76,24 @@ export interface LakeDef {
   seed: number;
 }
 
+export interface WaterfallDef {
+  kind: 'cliff' | 'terrace';
+  x: number;
+  y: number;
+  width: number;
+  dropH: number;
+  feedLen: number;
+  feedAngle: number;
+  seed: number;
+}
+
+export interface StreamDef {
+  pts: { x: number; y: number }[];
+  width: number;
+  seed: number;
+  isMountain: boolean;
+}
+
 export interface CircleObstacle {
   kind: 'tree' | 'rock' | 'tower' | 'crystal' | 'brazier' | 'barrel' | 'stump';
   x: number;
@@ -121,6 +139,16 @@ export interface TerrainEllipse {
   ry: number;
   rot: number;
   variant: number;
+  seed: number;
+}
+
+export interface WaterPuddle {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  seed: number;
 }
 
 export interface RoadStone {
@@ -141,6 +169,33 @@ export interface MagmaFissure {
   pts: { x: number; y: number }[];
 }
 
+export interface IslandDef {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  seed: number;
+}
+
+export interface IsletDef {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  seed: number;
+  hasTree: boolean;
+}
+
+export interface DockDef {
+  x: number;
+  y: number;
+  angle: number;
+  len: number;
+  seed: number;
+}
+
 export interface WorldSpatialGrid {
   cellSize: number;
   cols: number;
@@ -156,9 +211,17 @@ export interface MapWorldData {
   map: ArenaMapDefinition;
   w: number;
   h: number;
+  islands: IslandDef[];
+  islets: IsletDef[];
+  docks: DockDef[];
+  dividerKind: MapDividerKind;
+  spawnCenter: { x: number; y: number };
   river: RiverDef | null;
   bridges: BridgeDef[];
   lakes: LakeDef[];
+  streams: StreamDef[];
+  waterfalls: WaterfallDef[];
+  puddles: WaterPuddle[];
   houses: HouseVisual[];
   circles: CircleObstacle[];
   boxes: BoxObstacle[];
@@ -184,14 +247,14 @@ function pointToSegment(px: number, py: number, ax: number, ay: number, bx: numb
   return { cx, cy, dist: Math.hypot(px - cx, py - cy) };
 }
 
-function pointInBridge(px: number, py: number, b: BridgeDef, pad = 0): boolean {
+function pointInBridge(px: number, py: number, b: BridgeDef, pad = 0, widthPad = -6): boolean {
   const dx = px - b.x;
   const dy = py - b.y;
   const c = Math.cos(-b.angle);
   const s = Math.sin(-b.angle);
   const lx = dx * c - dy * s;
   const ly = dx * s + dy * c;
-  return Math.abs(lx) <= b.halfLen + pad && Math.abs(ly) <= b.halfWidth - 6;
+  return Math.abs(lx) <= b.halfLen + pad && Math.abs(ly) <= Math.max(12, b.halfWidth + widthPad);
 }
 
 function pointToRiverClosest(px: number, py: number, river: RiverDef) {
@@ -205,6 +268,496 @@ function pointToRiverClosest(px: number, py: number, river: RiverDef) {
   return best;
 }
 
+function getWobblyRadiusMul(seed: number, angle: number, amp = 0.12): number {
+  const s1 = (seed % 97) * 0.13;
+  const s2 = ((seed * 7) % 101) * 0.19;
+  const s3 = ((seed * 13) % 89) * 0.23;
+  return (
+    1 +
+    Math.sin(angle * 3 + s1) * amp * 0.58 +
+    Math.cos(angle * 5 + s2) * amp * 0.34 +
+    Math.sin(angle * 7 + s3) * amp * 0.18
+  );
+}
+
+function traceWobblyShape(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  seed: number,
+  segs = 36,
+  amp = 0.12
+) {
+  ctx.beginPath();
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const m = getWobblyRadiusMul(seed, a, amp);
+    const px = cx + Math.cos(a) * rx * m;
+    const py = cy + Math.sin(a) * ry * m;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function appendWobblyIslandPath(
+  ctx: CanvasRenderingContext2D,
+  isl: IslandDef,
+  expand = 0,
+  ox = 0,
+  oy = 0,
+  segs = 44
+) {
+  const c = Math.cos(isl.rot);
+  const s = Math.sin(isl.rot);
+  const rx = Math.max(20, isl.rx + expand);
+  const ry = Math.max(20, isl.ry + expand);
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const m = getWobblyRadiusMul(isl.seed, a, 0.09);
+    const lx = Math.cos(a) * rx * m;
+    const ly = Math.sin(a) * ry * m;
+    const wx = isl.x + ox + lx * c - ly * s;
+    const wy = isl.y + oy + lx * s + ly * c;
+    if (i === 0) ctx.moveTo(wx, wy);
+    else ctx.lineTo(wx, wy);
+  }
+  ctx.closePath();
+}
+
+function pointInIsland(px: number, py: number, isl: IslandDef, pad = 0): boolean {
+  const dx = px - isl.x;
+  const dy = py - isl.y;
+  const c = Math.cos(-isl.rot);
+  const s = Math.sin(-isl.rot);
+  const lx = dx * c - dy * s;
+  const ly = dx * s + dy * c;
+  const ang = Math.atan2(ly / Math.max(1, isl.ry), lx / Math.max(1, isl.rx));
+  const wob = getWobblyRadiusMul(isl.seed, ang, 0.09);
+  const rx = Math.max(16, isl.rx * wob + pad);
+  const ry = Math.max(16, isl.ry * wob + pad);
+  return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
+}
+
+function pointInAnyIsland(px: number, py: number, islands: IslandDef[], pad = 0): boolean {
+  for (let i = 0; i < islands.length; i++) {
+    if (pointInIsland(px, py, islands[i], pad)) return true;
+  }
+  return false;
+}
+
+function getIslandShoreToward(
+  isl: IslandDef,
+  tx: number,
+  ty: number,
+  inset = 26
+): { x: number; y: number } {
+  const dx = tx - isl.x;
+  const dy = ty - isl.y;
+  const c = Math.cos(-isl.rot);
+  const s = Math.sin(-isl.rot);
+  const dlx = dx * c - dy * s;
+  const dly = dx * s + dy * c;
+  const ang = Math.atan2(dly / Math.max(1, isl.ry), dlx / Math.max(1, isl.rx));
+  const wob = getWobblyRadiusMul(isl.seed, ang, 0.09);
+  const ex = Math.max(20, isl.rx * wob - inset) * Math.cos(ang);
+  const ey = Math.max(20, isl.ry * wob - inset) * Math.sin(ang);
+  const wc = Math.cos(isl.rot);
+  const ws = Math.sin(isl.rot);
+  return {
+    x: isl.x + ex * wc - ey * ws,
+    y: isl.y + ex * ws + ey * wc,
+  };
+}
+
+function buildIslandsAndBridges(
+  map: ArenaMapDefinition,
+  w: number,
+  h: number,
+  rng: () => number
+): {
+  islands: IslandDef[];
+  bridges: BridgeDef[];
+  roads: RoadDef[];
+  spawnCenter: { x: number; y: number };
+} {
+  const islands: IslandDef[] = [];
+  const bridges: BridgeDef[] = [];
+  const roads: RoadDef[] = [];
+
+  const mk = (
+    nx: number,
+    ny: number,
+    rx: number,
+    ry: number,
+    rot = 0
+  ) => {
+    islands.push({
+      x: w * nx,
+      y: h * ny,
+      rx,
+      ry,
+      rot: rot + (rng() - 0.5) * 0.14,
+      seed: Math.floor(rng() * 100000) + islands.length * 197,
+    });
+  };
+
+  let links: [number, number][] = [];
+  let parallelSpans: { a: number; b: number; offset: number }[] = [];
+
+  switch (map.layout) {
+    case 'four_quad_cross':
+      // Reference: Four Corners + Center / Central Hub
+      mk(0.5, 0.5, 760, 560, 0);
+      mk(0.19, 0.23, 1320, 960, -0.08);
+      mk(0.81, 0.23, 1320, 960, 0.1);
+      mk(0.19, 0.77, 1320, 960, 0.1);
+      mk(0.81, 0.77, 1320, 960, -0.08);
+      links = [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [1, 2],
+        [3, 4],
+        [1, 3],
+        [2, 4],
+      ];
+      break;
+
+    case 'twin_halves':
+      mk(0.24, 0.5, 1920, 2480, 0.04);
+      mk(0.76, 0.5, 1920, 2480, -0.04);
+      parallelSpans = [
+        { a: 0, b: 1, offset: -1250 },
+        { a: 0, b: 1, offset: 0 },
+        { a: 0, b: 1, offset: 1250 },
+      ];
+      break;
+
+    case 'three_step_chain':
+      // Reference: Island Chain (S-Curve across the sea)
+      mk(0.5, 0.5, 980, 740, 0.12);
+      mk(0.15, 0.22, 1080, 760, -0.14);
+      mk(0.22, 0.74, 1120, 820, 0.18);
+      mk(0.78, 0.26, 1120, 820, 0.16);
+      mk(0.85, 0.78, 1080, 760, -0.12);
+      links = [
+        [1, 2],
+        [2, 0],
+        [0, 3],
+        [3, 4],
+        [1, 3],
+      ];
+      break;
+
+    case 'central_citadel_ring':
+      // Reference: Large Central Island + 6 radial satellite citadel islands
+      mk(0.5, 0.5, 1660, 1180, 0);
+      mk(0.16, 0.21, 920, 680, -0.18);
+      mk(0.5, 0.13, 860, 560, 0);
+      mk(0.84, 0.21, 920, 680, 0.18);
+      mk(0.84, 0.79, 920, 680, -0.18);
+      mk(0.5, 0.87, 860, 560, 0);
+      mk(0.16, 0.79, 920, 680, 0.18);
+      links = [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [0, 5],
+        [0, 6],
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ];
+      break;
+
+    case 'five_archipelago':
+      // Reference: Four Islands + compact strategic center watchtower island
+      mk(0.5, 0.5, 580, 480, 0);
+      mk(0.22, 0.24, 1520, 1120, -0.06);
+      mk(0.78, 0.24, 1520, 1120, 0.06);
+      mk(0.22, 0.76, 1520, 1120, 0.06);
+      mk(0.78, 0.76, 1520, 1120, -0.06);
+      links = [
+        [1, 2],
+        [2, 4],
+        [4, 3],
+        [3, 1],
+        [0, 1],
+        [0, 4],
+      ];
+      break;
+
+    case 'hourglass_strait':
+      mk(0.5, 0.23, 3850, 1160, 0);
+      mk(0.5, 0.77, 3850, 1160, 0);
+      mk(0.5, 0.5, 620, 420, 0);
+      links = [
+        [0, 2],
+        [2, 1],
+      ];
+      parallelSpans = [
+        { a: 0, b: 1, offset: -2150 },
+        { a: 0, b: 1, offset: 2150 },
+      ];
+      break;
+
+    case 'crescent_atoll':
+      // Reference: Spiral Map / Spiral Path (7 islands curving outward from center)
+      mk(0.5, 0.5, 760, 620, 0);
+      mk(0.65, 0.44, 560, 460, 0.35);
+      mk(0.54, 0.24, 720, 500, -0.15);
+      mk(0.26, 0.29, 860, 660, 0.45);
+      mk(0.18, 0.67, 900, 740, -0.3);
+      mk(0.52, 0.84, 1020, 600, 0.1);
+      mk(0.84, 0.67, 940, 740, -0.4);
+      links = [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [0, 4],
+      ];
+      break;
+
+    case 'diamond_islands':
+      // Reference: Archipelago Cluster (central hub + asymmetric clustered islands)
+      mk(0.49, 0.51, 860, 700, 0.08);
+      mk(0.19, 0.24, 1040, 820, -0.2);
+      mk(0.55, 0.17, 980, 640, 0.12);
+      mk(0.84, 0.34, 920, 780, -0.15);
+      mk(0.76, 0.8, 1080, 780, 0.2);
+      mk(0.22, 0.78, 1140, 820, 0.14);
+      links = [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [0, 5],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [5, 1],
+      ];
+      break;
+
+    case 'forest_clearings_4':
+      mk(0.5, 0.5, 580, 460, 0);
+      mk(0.22, 0.26, 1320, 940, 0.15);
+      mk(0.78, 0.26, 1320, 940, -0.15);
+      mk(0.22, 0.74, 1320, 940, -0.15);
+      mk(0.78, 0.74, 1320, 940, 0.15);
+      links = [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+        [1, 2],
+        [3, 4],
+      ];
+      break;
+
+    case 'six_stepping_stones':
+      // Reference: Multiple Islands Grid / Multiple Clusters (9 interconnected islands in 3x3 network)
+      mk(0.5, 0.5, 760, 580, 0.05);
+      mk(0.18, 0.2, 860, 640, -0.14);
+      mk(0.5, 0.17, 780, 540, 0.08);
+      mk(0.82, 0.2, 880, 640, 0.12);
+      mk(0.16, 0.52, 760, 620, 0.16);
+      mk(0.84, 0.52, 760, 620, -0.16);
+      mk(0.18, 0.82, 880, 640, 0.12);
+      mk(0.5, 0.84, 780, 540, -0.06);
+      mk(0.82, 0.82, 880, 640, -0.14);
+      links = [
+        [1, 2],
+        [2, 3],
+        [4, 0],
+        [0, 5],
+        [6, 7],
+        [7, 8],
+        [1, 4],
+        [4, 6],
+        [2, 0],
+        [0, 7],
+        [3, 5],
+        [5, 8],
+      ];
+      break;
+
+    case 'split_trident':
+      mk(0.26, 0.5, 1880, 2320, 0);
+      mk(0.76, 0.24, 1620, 1120, -0.12);
+      mk(0.76, 0.76, 1620, 1120, 0.12);
+      links = [
+        [0, 1],
+        [0, 2],
+        [1, 2],
+      ];
+      break;
+
+    case 'dual_bastions_center':
+      mk(0.5, 0.5, 980, 920, 0);
+      mk(0.16, 0.5, 1200, 2240, 0);
+      mk(0.84, 0.5, 1200, 2240, 0);
+      parallelSpans = [
+        { a: 1, b: 0, offset: -260 },
+        { a: 1, b: 0, offset: 260 },
+        { a: 0, b: 2, offset: -260 },
+        { a: 0, b: 2, offset: 260 },
+      ];
+      break;
+
+    case 'seven_lagoon_isles':
+      // Reference: Ring Structure / Ring Pattern (6-island outer circle + central hub)
+      mk(0.5, 0.5, 860, 680, 0);
+      mk(0.18, 0.28, 860, 660, -0.2);
+      mk(0.5, 0.14, 920, 560, 0);
+      mk(0.82, 0.28, 860, 660, 0.2);
+      mk(0.82, 0.72, 860, 660, -0.2);
+      mk(0.5, 0.86, 920, 560, 0);
+      mk(0.18, 0.72, 860, 660, 0.2);
+      links = [
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [6, 1],
+        [0, 2],
+        [0, 5],
+        [0, 1],
+        [0, 4],
+      ];
+      break;
+
+    case 'serpent_bank_islands':
+      mk(0.5, 0.5, 840, 720, 0.1);
+      mk(0.2, 0.31, 1480, 1580, -0.1);
+      mk(0.22, 0.8, 1340, 880, 0.14);
+      mk(0.78, 0.21, 1420, 980, -0.14);
+      mk(0.8, 0.71, 1500, 1580, 0.1);
+      links = [
+        [1, 2],
+        [1, 0],
+        [0, 3],
+        [0, 4],
+        [3, 4],
+      ];
+      break;
+
+    case 'grand_sanctum_crossroads':
+    default:
+      // Reference: Cross Layout / Cross Shape (+ cardinal 4 arms + center hub)
+      mk(0.5, 0.5, 980, 780, 0);
+      mk(0.5, 0.14, 1280, 600, 0);
+      mk(0.5, 0.86, 1280, 600, 0);
+      mk(0.15, 0.5, 920, 1080, 0);
+      mk(0.85, 0.5, 920, 1080, 0);
+      links = [
+        [0, 1],
+        [0, 2],
+        [0, 3],
+        [0, 4],
+      ];
+      break;
+  }
+
+  const landingByIsland: { x: number; y: number }[][] = islands.map(() => []);
+
+  const addSpanBridge = (aIdx: number, bIdx: number, lateralOffset = 0) => {
+    const islA = islands[aIdx];
+    const islB = islands[bIdx];
+    if (!islA || !islB) return;
+
+    const dx = islB.x - islA.x;
+    const dy = islB.y - islA.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    const pA = getIslandShoreToward(
+      islA,
+      islB.x + nx * lateralOffset,
+      islB.y + ny * lateralOffset,
+      28
+    );
+    const pB = getIslandShoreToward(
+      islB,
+      islA.x + nx * lateralOffset,
+      islA.y + ny * lateralOffset,
+      28
+    );
+
+    const span = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+    if (span < 35) {
+      const midX = (pA.x + pB.x) * 0.5;
+      const midY = (pA.y + pB.y) * 0.5;
+      bridges.push({
+        x: midX,
+        y: midY,
+        angle: Math.atan2(dy, dx),
+        halfLen: 92,
+        halfWidth: 56,
+      });
+    } else {
+      bridges.push({
+        x: (pA.x + pB.x) * 0.5,
+        y: (pA.y + pB.y) * 0.5,
+        angle: Math.atan2(pB.y - pA.y, pB.x - pA.x),
+        halfLen: span * 0.5 + 30,
+        halfWidth: 58,
+      });
+    }
+
+    landingByIsland[aIdx].push(pA);
+    landingByIsland[bIdx].push(pB);
+
+    // Winding cobblestone roads across each island connecting centers to the wooden bridges
+    roads.push(buildRoadDef(islA.x, islA.y, pA.x, pA.y, 40, rng));
+    roads.push(buildRoadDef(pB.x, pB.y, islB.x, islB.y, 40, rng));
+  };
+
+  for (const [a, b] of links) {
+    addSpanBridge(a, b, 0);
+  }
+  for (const ps of parallelSpans) {
+    addSpanBridge(ps.a, ps.b, ps.offset);
+  }
+
+  // Internal perimeter loop roads on multi-bridge islands (matching reference road networks)
+  for (let i = 0; i < islands.length; i++) {
+    const isl = islands[i];
+    const pts = landingByIsland[i];
+    if (pts.length < 2 || isl.rx < 760) continue;
+    const sorted = [...pts].sort(
+      (a, b) => Math.atan2(a.y - isl.y, a.x - isl.x) - Math.atan2(b.y - isl.y, b.x - isl.x)
+    );
+    for (let k = 0; k < sorted.length && k < 4; k++) {
+      const p0 = sorted[k];
+      const p1 = sorted[(k + 1) % sorted.length];
+      // Mid-ring waypoint pulled inward 38% toward island center so roads curve nicely inside the island
+      const q0x = isl.x + (p0.x - isl.x) * 0.62;
+      const q0y = isl.y + (p0.y - isl.y) * 0.62;
+      const q1x = isl.x + (p1.x - isl.x) * 0.62;
+      const q1y = isl.y + (p1.y - isl.y) * 0.62;
+      roads.push(buildRoadDef(q0x, q0y, q1x, q1y, 26, rng));
+    }
+  }
+
+  return {
+    islands,
+    bridges,
+    roads,
+    spawnCenter: { x: islands[0].x, y: islands[0].y },
+  };
+}
+
 function pointInLake(px: number, py: number, lake: LakeDef, pad = 0): boolean {
   const dx = px - lake.x;
   const dy = py - lake.y;
@@ -212,118 +765,350 @@ function pointInLake(px: number, py: number, lake: LakeDef, pad = 0): boolean {
   const s = Math.sin(-lake.rot);
   const lx = dx * c - dy * s;
   const ly = dx * s + dy * c;
-  const rx = lake.rx + pad;
-  const ry = lake.ry + pad;
+  const ang = Math.atan2(ly / Math.max(1, lake.ry), lx / Math.max(1, lake.rx));
+  const wob = getWobblyRadiusMul(lake.seed, ang, 0.11);
+  const rx = lake.rx * wob + pad;
+  const ry = lake.ry * wob + pad;
   return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
 }
 
-function buildRiver(map: ArenaMapDefinition, w: number, h: number, rng: () => number): RiverDef | null {
-  if (!map.features.hasRiver) return null;
-  const vertical = map.layout !== 'meadow_brook';
-  const pts: { x: number; y: number }[] = [];
-  const segs = 56;
-  const amp = map.layout === 'winding_creek' ? 420 : 270;
-  const phase = rng() * Math.PI * 2;
-  if (vertical) {
-    const baseX = w * (0.44 + rng() * 0.12);
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      pts.push({
-        x:
-          baseX +
-          Math.sin(t * Math.PI * 3.0 + phase) * amp +
-          Math.cos(t * Math.PI * 6.0 + phase) * amp * 0.2,
-        y: -80 + t * (h + 160),
-      });
-    }
-  } else {
-    const baseY = h * (0.45 + rng() * 0.1);
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      pts.push({
-        x: -80 + t * (w + 160),
-        y:
-          baseY +
-          Math.sin(t * Math.PI * 3.0 + phase) * amp * 0.85 +
-          Math.cos(t * Math.PI * 6.0 + phase) * amp * 0.18,
-      });
-    }
-  }
-  return {
-    vertical,
-    pts,
-    width: map.layout === 'river_bridge' ? 88 : 70,
-    bridgeAts: map.features.hasBridge ? [0.11, 0.22, 0.34, 0.46, 0.58, 0.7, 0.82, 0.92] : [],
-  };
-}
-
-function buildBridges(river: RiverDef | null): BridgeDef[] {
-  if (!river) return [];
-  return river.bridgeAts.map((at) => {
-    const idx = Math.max(1, Math.min(river.pts.length - 2, Math.round((river.pts.length - 1) * at)));
-    const p = river.pts[idx];
-    const prev = river.pts[idx - 1];
-    const next = river.pts[idx + 1];
-    const riverAngle = Math.atan2(next.y - prev.y, next.x - prev.x);
-    return {
-      x: p.x,
-      y: p.y,
-      angle: riverAngle + Math.PI / 2,
-      halfLen: river.width * 1.48,
-      halfWidth: 52,
-    };
-  });
-}
-
-function buildLakes(map: ArenaMapDefinition, w: number, h: number, rng: () => number): LakeDef[] {
+function buildLakes(
+  map: ArenaMapDefinition,
+  islands: IslandDef[],
+  bridges: BridgeDef[],
+  spawnCenter: { x: number; y: number },
+  rng: () => number
+): LakeDef[] {
   if (!map.features.hasLake) return [];
   const lakes: LakeDef[] = [];
-  const pushLake = (x: number, y: number, rx: number, ry: number, rot: number) => {
-    lakes.push({ x, y, rx, ry, rot, seed: Math.floor(rng() * 100000) });
-  };
-  if (map.layout === 'twin_lakes') {
-    pushLake(w * 0.21, h * 0.26, 420, 275, -0.22);
-    pushLake(w * 0.79, h * 0.73, 440, 290, 0.24);
-    pushLake(w * 0.77, h * 0.22, 260, 180, 0.16);
-    pushLake(w * 0.22, h * 0.78, 250, 170, -0.18);
-  } else if (map.layout === 'archipelago') {
-    pushLake(w * 0.19, h * 0.74, 380, 255, 0.18);
-    pushLake(w * 0.81, h * 0.25, 395, 265, -0.2);
-    pushLake(w * 0.74, h * 0.77, 310, 210, 0.32);
-    pushLake(w * 0.24, h * 0.24, 295, 200, -0.28);
-    pushLake(w * 0.36, h * 0.5, 220, 155, 0.12);
-    pushLake(w * 0.64, h * 0.52, 215, 148, -0.14);
-  } else if (map.layout === 'crater_basin') {
-    pushLake(w * 0.26, h * 0.56, 360, 240, rng() * 0.4);
-    pushLake(w * 0.74, h * 0.38, 340, 225, -0.3);
-    pushLake(w * 0.5, h * 0.2, 250, 165, 0.14);
-    pushLake(w * 0.52, h * 0.81, 240, 160, -0.16);
-  } else {
-    pushLake(
-      w * (0.2 + (rng() > 0.5 ? 0.58 : 0)),
-      h * (0.24 + rng() * 0.52),
-      390,
-      260,
-      (rng() - 0.5) * 0.5
-    );
-    pushLake(
-      w * (0.23 + (rng() > 0.5 ? 0.54 : 0)),
-      h * (0.76 - rng() * 0.18),
-      265,
-      180,
-      (rng() - 0.5) * 0.6
-    );
-    if (rng() > 0.3) {
-      pushLake(
-        w * (0.32 + rng() * 0.36),
-        h * (rng() > 0.5 ? 0.18 : 0.82),
-        220,
-        150,
-        (rng() - 0.5) * 0.4
-      );
-    }
+  for (let i = 0; i < islands.length && lakes.length < 3; i++) {
+    const isl = islands[i];
+    if (isl.rx < 1100 || isl.ry < 850) continue;
+    const rx = Math.min(260, isl.rx * 0.22);
+    const ry = Math.min(180, isl.ry * 0.2);
+    const lx = isl.x + (rng() - 0.5) * isl.rx * 0.45;
+    const ly = isl.y + (rng() - 0.5) * isl.ry * 0.45;
+    if (Math.hypot(lx - spawnCenter.x, ly - spawnCenter.y) < rx + 260) continue;
+    if (!pointInIsland(lx, ly, isl, -(Math.max(rx, ry) + 95))) continue;
+    if (bridges.some((b) => pointInBridge(lx, ly, b, Math.max(rx, ry) + 60, Math.max(rx, ry) + 40))) continue;
+    lakes.push({ x: lx, y: ly, rx, ry, rot: (rng() - 0.5) * 0.6, seed: Math.floor(rng() * 100000) });
   }
   return lakes;
+}
+
+function isForestOrMountainMap(map: ArenaMapDefinition): { isForest: boolean; isMountain: boolean } {
+  const isForest =
+    map.stage === 1 ||
+    map.stage === 6 ||
+    map.stage === 9 ||
+    map.stage === 14 ||
+    map.biome === 'enchanted_forest' ||
+    map.biome === 'sakura_sanctuary' ||
+    map.biome === 'mushroom_swamp' ||
+    map.dividerKind === 'dense_forest';
+  const isMountain =
+    map.stage === 5 ||
+    map.stage === 7 ||
+    map.stage === 15 ||
+    map.dividerKind === 'deep_canyon';
+  return { isForest, isMountain };
+}
+
+function getCascadePalette(map: ArenaMapDefinition) {
+  const pal = map.palette;
+  if (map.waterKind === 'lava') {
+    return {
+      body: '#FF7B00',
+      bright: '#FFD166',
+      deep: '#B83308',
+      rim: '#4A251B',
+      foam: '#FFF3B0',
+      foamSoft: 'rgba(255, 198, 72, 0.36)',
+      crest: 'rgba(255, 240, 148, 0.85)',
+      mist: 'rgba(255, 155, 56, 0.24)',
+      glint: '#FFFBEB',
+      isLava: true,
+      isIce: false,
+    };
+  }
+  if (map.waterKind === 'ice') {
+    return {
+      body: '#5EC8F5',
+      bright: '#D4F4FF',
+      deep: '#247BA8',
+      rim: '#406B84',
+      foam: '#FFFFFF',
+      foamSoft: 'rgba(218, 246, 255, 0.42)',
+      crest: 'rgba(255, 255, 255, 0.82)',
+      mist: 'rgba(232, 250, 255, 0.3)',
+      glint: '#FFFFFF',
+      isLava: false,
+      isIce: true,
+    };
+  }
+  // Mountain deep-canyon & dragon citadel stages use 'void' waterKind globally; give their
+  // mountain waterfalls & brooks fresh crystalline alpine turquoise-white water!
+  if (map.waterKind === 'void') {
+    return {
+      body: '#32B5E5',
+      bright: '#9CE9FF',
+      deep: '#196A96',
+      rim: '#2A4A64',
+      foam: '#F4FCFF',
+      foamSoft: 'rgba(176, 240, 255, 0.38)',
+      crest: 'rgba(255, 255, 255, 0.84)',
+      mist: 'rgba(226, 249, 255, 0.28)',
+      glint: '#FFFFFF',
+      isLava: false,
+      isIce: false,
+    };
+  }
+  if (map.waterKind === 'acid') {
+    return {
+      body: pal.waterColor,
+      bright: '#C4FF9E',
+      deep: pal.waterDeep,
+      rim: pal.waterRim,
+      foam: '#EBFFDE',
+      foamSoft: 'rgba(182, 255, 148, 0.34)',
+      crest: 'rgba(238, 255, 224, 0.78)',
+      mist: 'rgba(214, 255, 196, 0.24)',
+      glint: '#FFFFF0',
+      isLava: false,
+      isIce: false,
+    };
+  }
+  return {
+    body: pal.waterColor,
+    bright: shade(pal.waterColor, 0.34),
+    deep: pal.waterDeep,
+    rim: pal.waterRim,
+    foam: '#F4FCFF',
+    foamSoft: rgbaFromHex(pal.waterRim, 0.4),
+    crest: 'rgba(255, 255, 255, 0.82)',
+    mist: 'rgba(235, 250, 255, 0.28)',
+    glint: '#FFFFFF',
+    isLava: false,
+    isIce: false,
+  };
+}
+
+function buildWaterfallsAndStreams(
+  map: ArenaMapDefinition,
+  islands: IslandDef[],
+  lakes: LakeDef[],
+  bridges: BridgeDef[],
+  docks: DockDef[],
+  spawnCenter: { x: number; y: number },
+  rng: () => number
+): { waterfalls: WaterfallDef[]; streams: StreamDef[] } {
+  const waterfalls: WaterfallDef[] = [];
+  const streams: StreamDef[] = [];
+  const { isForest, isMountain } = isForestOrMountainMap(map);
+  const isNatureHeavy = isForest || isMountain;
+  const divider = map.dividerKind;
+
+  // 1. CLIFF WATERFALLS along south-facing island cliffs (sea, wide_river, deep_canyon)
+  if (
+    islands.length > 0 &&
+    map.biome !== 'cyber_citadel' &&
+    (divider === 'sea' || divider === 'wide_river' || divider === 'deep_canyon')
+  ) {
+    const targetCliffFalls = isNatureHeavy ? 6 : divider === 'wide_river' ? 4 : 3;
+    const cliffOrigins: { x: number; y: number; islIdx: number }[] = [];
+
+    for (let attempt = 0; attempt < 48 && waterfalls.length < targetCliffFalls; attempt++) {
+      const islIdx = attempt % islands.length;
+      const isl = islands[islIdx];
+      if (isl.rx < 440 || isl.ry < 360) continue;
+
+      // South-facing angles so cascading 2.5D drop reads cleanly over cliff walls
+      const ang = Math.PI * (0.24 + rng() * 0.52);
+      const tx = isl.x + Math.cos(ang) * (isl.rx + 280);
+      const ty = isl.y + Math.sin(ang) * (isl.ry + 280);
+      const shore = getIslandShoreToward(isl, tx, ty, 3);
+
+      if (bridges.some((b) => pointInBridge(shore.x, shore.y, b, 138, 118))) continue;
+      if (docks.some((d) => Math.hypot(shore.x - d.x, shore.y - d.y) < 135)) continue;
+      if (Math.hypot(shore.x - spawnCenter.x, shore.y - spawnCenter.y) < 230) continue;
+
+      let overlapsNeighbor = false;
+      for (let j = 0; j < islands.length; j++) {
+        if (j !== islIdx && pointInIsland(shore.x, shore.y, islands[j], 95)) {
+          overlapsNeighbor = true;
+          break;
+        }
+      }
+      if (overlapsNeighbor) continue;
+
+      if (waterfalls.some((w) => Math.hypot(shore.x - w.x, shore.y - w.y) < 340)) continue;
+
+      const dropH =
+        divider === 'deep_canyon'
+          ? 48 + rng() * 14
+          : 29 + rng() * 11;
+      const width = (isNatureHeavy ? 32 : 26) + rng() * 20;
+      const feedLen = 78 + rng() * 78;
+      const feedAngle = (rng() - 0.5) * 0.48;
+
+      waterfalls.push({
+        kind: 'cliff',
+        x: shore.x,
+        y: shore.y,
+        width,
+        dropH,
+        feedLen,
+        feedAngle,
+        seed: Math.floor(rng() * 100000),
+      });
+      cliffOrigins.push({ x: shore.x, y: shore.y, islIdx });
+    }
+
+    // Add winding mountain/forest brooks feeding up to 2 cliff waterfalls on large islands
+    const maxCliffStreams = isNatureHeavy ? 2 : 1;
+    let builtCliffStreams = 0;
+    for (const orig of cliffOrigins) {
+      if (builtCliffStreams >= maxCliffStreams) break;
+      const isl = islands[orig.islIdx];
+      if (!isl || isl.rx < 780) continue;
+      const wf = waterfalls.find((w) => w.x === orig.x && w.y === orig.y);
+      if (!wf) continue;
+      const endX = wf.x + Math.sin(wf.feedAngle) * (wf.feedLen * 0.72);
+      const endY = wf.y - Math.cos(wf.feedAngle) * (wf.feedLen * 0.72);
+      const startAngle = -Math.PI * 0.5 + (rng() - 0.5) * 0.9;
+      const startDist = Math.min(isl.rx, isl.ry) * (0.34 + rng() * 0.24);
+      const startX = endX + Math.cos(startAngle) * startDist;
+      const startY = endY + Math.sin(startAngle) * startDist;
+      if (!pointInIsland(startX, startY, isl, -110)) continue;
+      if (Math.hypot(startX - spawnCenter.x, startY - spawnCenter.y) < 230) continue;
+
+      const pts: { x: number; y: number }[] = [];
+      const steps = 10;
+      const dx = endX - startX;
+      const dy = endY - startY;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const phase = rng() * Math.PI * 2;
+      const amp = 46 + rng() * 42;
+      let validPath = true;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const env = Math.sin(t * Math.PI);
+        const wob = Math.sin(t * Math.PI * 2.2 + phase) * amp * env;
+        const px = startX + dx * t + nx * wob;
+        const py = startY + dy * t + ny * wob;
+        if (!pointInIsland(px, py, isl, -35)) {
+          validPath = false;
+          break;
+        }
+        if (Math.hypot(px - spawnCenter.x, py - spawnCenter.y) < 175) {
+          validPath = false;
+          break;
+        }
+        pts.push({ x: px, y: py });
+      }
+      if (validPath && pts.length >= 4) {
+        streams.push({
+          pts,
+          width: wf.width * 0.42,
+          seed: Math.floor(rng() * 100000),
+          isMountain,
+        });
+        builtCliffStreams++;
+      }
+    }
+  }
+
+  // 2. TERRACE WATERFALLS pouring from mossy rocky ledges into every lake!
+  for (const lk of lakes) {
+    const tilt = (rng() - 0.5) * 0.42;
+    const wx = lk.x + Math.sin(tilt) * (lk.rx * 0.24);
+    const wy = lk.y - lk.ry * 0.84;
+    const width = Math.max(24, Math.min(42, lk.rx * 0.24));
+    const dropH = 26 + rng() * 12;
+    waterfalls.push({
+      kind: 'terrace',
+      x: wx,
+      y: wy,
+      width,
+      dropH,
+      feedLen: 56 + rng() * 48,
+      feedAngle: tilt * 0.65,
+      seed: Math.floor(rng() * 100000),
+    });
+  }
+
+  // 3. SCENIC FOREST & MOUNTAIN WINDING BROOKS across large islands (especially forest/mountain/dense_forest stages)
+  const targetTotalStreams = isNatureHeavy ? 4 : divider === 'wide_river' ? 2 : 1;
+  if (map.biome !== 'cyber_citadel') {
+    for (let i = 0; i < islands.length * 2 && streams.length < targetTotalStreams; i++) {
+      const isl = islands[i % islands.length];
+      if (isl.rx < 980 || isl.ry < 740) continue;
+
+      const angA = (i * 1.4 + rng() * 0.8) % (Math.PI * 2);
+      const angB = angA + Math.PI * (0.65 + rng() * 0.55);
+      const rA = Math.min(isl.rx, isl.ry) * (0.48 + rng() * 0.22);
+      const rB = Math.min(isl.rx, isl.ry) * (0.48 + rng() * 0.22);
+      const ax = isl.x + Math.cos(angA) * rA;
+      const ay = isl.y + Math.sin(angA) * rA;
+      const bx = isl.x + Math.cos(angB) * rB;
+      const by = isl.y + Math.sin(angB) * rB;
+
+      const pts: { x: number; y: number }[] = [];
+      const steps = 12;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      if (len < 360) continue;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const phase = rng() * Math.PI * 2;
+      const amp = 68 + rng() * 58;
+      let ok = true;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const env = Math.sin(t * Math.PI);
+        const wob =
+          Math.sin(t * Math.PI * 2.5 + phase) * amp * env +
+          Math.cos(t * Math.PI * 4.5 + phase) * amp * 0.22 * env;
+        const px = ax + dx * t + nx * wob;
+        const py = ay + dy * t + ny * wob;
+        if (!pointInIsland(px, py, isl, -95)) {
+          ok = false;
+          break;
+        }
+        if (Math.hypot(px - spawnCenter.x, py - spawnCenter.y) < 220) {
+          ok = false;
+          break;
+        }
+        if (bridges.some((b) => pointInBridge(px, py, b, 90, 68))) {
+          ok = false;
+          break;
+        }
+        if (lakes.some((lk) => pointInLake(px, py, lk, 55))) {
+          ok = false;
+          break;
+        }
+        pts.push({ x: px, y: py });
+      }
+      if (!ok || pts.length < 6) continue;
+      // Avoid overlapping an existing stream on the same island
+      const tooClose = streams.some((st) =>
+        st.pts.some((ep) => pts.some((np) => Math.hypot(ep.x - np.x, ep.y - np.y) < 150))
+      );
+      if (tooClose) continue;
+
+      streams.push({
+        pts,
+        width: (isMountain ? 17 : 15) + rng() * 6,
+        seed: Math.floor(rng() * 100000),
+        isMountain,
+      });
+    }
+  }
+
+  return { waterfalls, streams };
 }
 
 function createSpatialGrid(w: number, h: number, cellSize: number): WorldSpatialGrid {
@@ -407,17 +1192,24 @@ function buildRoadDef(
 }
 
 const worldDataCache = new Map<string, MapWorldData>();
+const MAX_WORLD_DATA_CACHE = 8;
 
 export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
   const hit = worldDataCache.get(map.id);
-  if (hit) return hit;
+  if (hit) {
+    // Refresh LRU order
+    worldDataCache.delete(map.id);
+    worldDataCache.set(map.id, hit);
+    return hit;
+  }
 
   const w = WORLD_W;
   const h = WORLD_H;
   const rng = mulberry32(map.seed);
-  const river = buildRiver(map, w, h, rng);
-  const bridges = buildBridges(river);
-  const lakes = buildLakes(map, w, h, rng);
+  const { islands, bridges, roads, spawnCenter } = buildIslandsAndBridges(map, w, h, rng);
+  const dividerKind = map.dividerKind;
+  const river = null as RiverDef | null;
+  const lakes = buildLakes(map, islands, bridges, spawnCenter, rng);
   const houses: HouseVisual[] = [];
   const circles: CircleObstacle[] = [];
   const boxes: BoxObstacle[] = [];
@@ -435,14 +1227,12 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
   ) => {
     const boundPad = Math.max(r, visualR);
     if (x < 68 + boundPad || x > w - 68 - boundPad || y < 68 + boundPad || y > h - 68 - boundPad) return false;
-    // Keep center spawn plaza open for fair combat start
-    if (Math.hypot(x - w / 2, y - h / 2) < padFromCenter + boundPad) return false;
-    if (river) {
-      const riverHit = pointToRiverClosest(x, y, river);
-      if (riverHit.dist < river.width + boundPad + 24) return false;
-    }
+    // Must reside cleanly on solid island terrain (away from shoreline drop-offs)
+    if (!pointInAnyIsland(x, y, islands, -(boundPad + 54))) return false;
+    // Keep spawn plaza open for fair combat start
+    if (Math.hypot(x - spawnCenter.x, y - spawnCenter.y) < padFromCenter + boundPad) return false;
     for (const b of bridges) {
-      if (pointInBridge(x, y, b, boundPad + 48)) return false;
+      if (pointInBridge(x, y, b, boundPad + 68, boundPad + 36)) return false;
     }
     for (const lk of lakes) {
       if (pointInLake(x, y, lk, boundPad + 28)) return false;
@@ -488,23 +1278,28 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     insertIntoGrid(grid.boxes, grid, idx, b.x, b.y, Math.hypot(b.halfW, b.halfH) + 8);
   };
 
-  // 1. RUINED TOWERS (solid circular forts across quadrants, flanks & outer rings)
-  const towerCandidates = [
-    { x: w * 0.09, y: h * 0.12 },
-    { x: w * 0.91, y: h * 0.12 },
-    { x: w * 0.09, y: h * 0.88 },
-    { x: w * 0.91, y: h * 0.88 },
-    { x: w * 0.3, y: h * 0.13 },
-    { x: w * 0.7, y: h * 0.87 },
-    { x: w * 0.7, y: h * 0.13 },
-    { x: w * 0.3, y: h * 0.87 },
-    { x: w * 0.15, y: h * 0.5 },
-    { x: w * 0.85, y: h * 0.5 },
-    { x: w * 0.36, y: h * 0.36 },
-    { x: w * 0.64, y: h * 0.64 },
-  ];
-  const towerGoal = Math.max(6, Math.min(12, map.features.towerCount + 6));
-  for (let i = 0; i < towerCandidates.length && i < towerGoal; i++) {
+  // 1. RUINED TOWERS & OUTER ISLAND STRONGHOLD KEEPERS
+  const towerCandidates: { x: number; y: number }[] = [];
+  for (let i = 1; i < islands.length; i++) {
+    const isl = islands[i];
+    const ang = rng() * Math.PI * 2;
+    const dist = Math.min(isl.rx, isl.ry) * 0.24;
+    towerCandidates.push({
+      x: isl.x + Math.cos(ang) * dist,
+      y: isl.y + Math.sin(ang) * dist,
+    });
+  }
+  for (let i = 0; i < islands.length; i++) {
+    const isl = islands[i];
+    const ang = rng() * Math.PI * 2;
+    towerCandidates.push({
+      x: isl.x + Math.cos(ang) * isl.rx * 0.5,
+      y: isl.y + Math.sin(ang) * isl.ry * 0.5,
+    });
+  }
+  const towerGoal = Math.max(8, Math.min(14, map.features.towerCount + 7));
+  let placedTowers = 0;
+  for (let i = 0; i < towerCandidates.length && placedTowers < towerGoal; i++) {
     const tc = towerCandidates[i];
     const r = 56 + rng() * 18;
     if (isAreaClear(tc.x, tc.y, r)) {
@@ -516,15 +1311,25 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
         drawR: r,
         seed: rng() * 10000,
       });
+      placedTowers++;
     }
   }
 
-  // 2. RUINED HOUSES with real solid wall segments
-  const houseGoal = Math.max(16, map.features.ruinCount + 16);
+  // 2. RUINED HOUSES & STRONGHOLD COURTYARD BUILDINGS (distributed across all islands!)
+  const houseGoal = Math.max(20, map.features.ruinCount + 18);
   for (let i = 0; i < houseGoal; i++) {
     for (let attempt = 0; attempt < 30; attempt++) {
-      const hx = 240 + rng() * (w - 480);
-      const hy = 220 + rng() * (h - 440);
+      const targetIsl = islands[(i + attempt) % islands.length];
+      const angI = rng() * Math.PI * 2;
+      const distF = 0.22 + rng() * 0.52;
+      const hx =
+        attempt < 20
+          ? targetIsl.x + Math.cos(angI) * targetIsl.rx * distF
+          : 240 + rng() * (w - 480);
+      const hy =
+        attempt < 20
+          ? targetIsl.y + Math.sin(angI) * targetIsl.ry * distF
+          : 220 + rng() * (h - 440);
       const hw = 140 + rng() * 52;
       const hh = 100 + rng() * 34;
       if (isAreaClear(hx, hy, Math.max(hw, hh) * 0.6)) {
@@ -678,34 +1483,20 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     }
   }
 
-  // 7. DENSE PERIMETER FOREST + SCATTERED SCENIC GROVES (well-spaced canopies, all solid!)
-  const treeCount = Math.round(380 + map.features.treeDensity * 240);
+  // 7. ISLAND SCENIC TREES + MASSIVE IMPASSABLE DENSE FOREST DIVIDER WALLS
+  const treeCount = Math.round(320 + map.features.treeDensity * 220);
   for (let i = 0; i < treeCount; i++) {
-    const perimeter = map.features.hasDenseForest && i < treeCount * 0.45;
     const tr = 34 + rng() * 26;
     const colR = tr * 0.54;
-    for (let attempt = 0; attempt < 4; attempt++) {
-      let tx = 0;
-      let ty = 0;
-      if (perimeter) {
-        const side = (i + attempt) % 4;
-        if (side === 0) {
-          tx = 84 + rng() * (w - 168);
-          ty = 76 + rng() * 500;
-        } else if (side === 1) {
-          tx = 84 + rng() * (w - 168);
-          ty = h - 76 - rng() * 500;
-        } else if (side === 2) {
-          tx = 76 + rng() * 560;
-          ty = 84 + rng() * (h - 168);
-        } else {
-          tx = w - 76 - rng() * 560;
-          ty = 84 + rng() * (h - 168);
-        }
-      } else {
-        tx = 120 + rng() * (w - 240);
-        ty = 120 + rng() * (h - 240);
-      }
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const isl = islands[(i + attempt) % islands.length];
+      const ang = rng() * Math.PI * 2;
+      const distRatio = 0.25 + rng() * 0.68;
+      const wob = getWobblyRadiusMul(isl.seed, ang, 0.09);
+      const lx = Math.cos(ang) * isl.rx * wob * distRatio;
+      const ly = Math.sin(ang) * isl.ry * wob * distRatio;
+      const tx = isl.x + lx * Math.cos(isl.rot) - ly * Math.sin(isl.rot);
+      const ty = isl.y + lx * Math.sin(isl.rot) + ly * Math.cos(isl.rot);
 
       if (isAreaClear(tx, ty, colR, 240, tr * 1.02)) {
         const style: MapTreeStyle =
@@ -721,6 +1512,26 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
         });
         break;
       }
+    }
+  }
+
+  // If this map uses a dense_forest divider between islands, pack huge thick woodland outside all islands & bridges!
+  if (dividerKind === 'dense_forest') {
+    for (let i = 0; i < 950; i++) {
+      const tx = 60 + rng() * (w - 120);
+      const ty = 60 + rng() * (h - 120);
+      if (pointInAnyIsland(tx, ty, islands, -12)) continue;
+      if (bridges.some((b) => pointInBridge(tx, ty, b, 46, 38))) continue;
+      const tr = 44 + rng() * 34;
+      pushCircle({
+        kind: 'tree',
+        x: tx,
+        y: ty,
+        r: tr * 0.6,
+        drawR: tr,
+        style: map.treeStyle,
+        seed: rng() * 10000,
+      });
     }
   }
 
@@ -778,29 +1589,31 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     }
   }
 
-  // 9. FINE MICRO-DETAILS (grass tufts, wildflowers, pebbles, petals, cracked flagstones, mini-mushrooms, moss, ferns, clover, stepping stones)
+  // 9. FINE MICRO-DETAILS (rich grass tufts, wildflowers, pebbles, petals, cracked flagstones, mini-mushrooms, moss, ferns, clover, stepping stones)
   const detailKinds: GroundDetail['kind'][] = [
     'tuft',
     'tuft',
     'tuft',
+    'tuft',
+    'tuft',
     'pebble',
     'pebble',
     'flower',
     'flower',
     'petal',
-    'petal',
-    'crack',
     'moss',
     'moss',
     'mushroom_mini',
     'cobble',
-    'cobble',
+    'fern',
     'fern',
     'fern',
     'clover',
+    'clover',
+    'crack',
     'stepping_stone',
   ];
-  for (let i = 0; i < 1850; i++) {
+  for (let i = 0; i < 2650; i++) {
     const dx = 48 + rng() * (w - 96);
     const dy = 48 + rng() * (h - 96);
     if (river && pointToRiverClosest(dx, dy, river).dist < river.width + 14) continue;
@@ -812,7 +1625,7 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
       }
     }
     if (inLk) continue;
-    const dr = 3.5 + rng() * 7;
+    const dr = 3.8 + rng() * 7.2;
     const dIdx = details.length;
     details.push({
       kind: detailKinds[Math.floor(rng() * detailKinds.length)],
@@ -825,30 +1638,111 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     insertIntoGrid(grid.details, grid, dIdx, dx, dy, dr + 12);
   }
 
-  // 10. PRECOMPUTED DETERMINISTIC TERRAIN LAYERS (ensures zero seams across chunks!)
+  // 10. PRECOMPUTED DETERMINISTIC TERRAIN LAYERS (island-aware hills, hollows & patches)
   const tRng = mulberry32(map.seed + 55);
   const terraces: TerrainEllipse[] = [];
-  for (let i = 0; i < 36; i++) {
-    terraces.push({
-      x: tRng() * w,
-      y: tRng() * h,
-      rx: 420 + tRng() * 640,
-      ry: 280 + tRng() * 440,
-      rot: tRng() * Math.PI,
-      variant: i % 2,
-    });
+  if (islands.length > 0) {
+    const totalTerraces = Math.max(44, Math.min(72, islands.length * 7));
+    for (let i = 0; i < totalTerraces; i++) {
+      const isl = islands[i % islands.length];
+      const ang = tRng() * Math.PI * 2;
+      const radialDist = 0.14 + tRng() * 0.56;
+      const tx = Math.max(120, Math.min(w - 120, isl.x + Math.cos(ang) * isl.rx * radialDist));
+      const ty = Math.max(120, Math.min(h - 120, isl.y + Math.sin(ang) * isl.ry * radialDist));
+      const scaleMul = Math.max(0.58, Math.min(1.12, Math.min(isl.rx, isl.ry) / 480));
+      terraces.push({
+        x: tx,
+        y: ty,
+        rx: (170 + tRng() * 230) * scaleMul,
+        ry: (115 + tRng() * 160) * scaleMul,
+        rot: tRng() * Math.PI,
+        variant: i % 2,
+        seed: Math.floor(tRng() * 100000),
+      });
+    }
+  } else {
+    for (let i = 0; i < 48; i++) {
+      terraces.push({
+        x: tRng() * w,
+        y: tRng() * h,
+        rx: 220 + tRng() * 340,
+        ry: 150 + tRng() * 240,
+        rot: tRng() * Math.PI,
+        variant: i % 2,
+        seed: Math.floor(tRng() * 100000),
+      });
+    }
   }
 
   const patches: TerrainEllipse[] = [];
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 360; i++) {
     patches.push({
       x: tRng() * w,
       y: tRng() * h,
-      rx: 110 + tRng() * 290,
-      ry: 78 + tRng() * 200,
+      rx: 105 + tRng() * 280,
+      ry: 74 + tRng() * 195,
       rot: tRng() * Math.PI,
       variant: i % 3,
+      seed: Math.floor(tRng() * 100000),
     });
+  }
+
+  // 10b. NATURAL SHALLOW WATER PUDDLES & VERNAL POOLS (settled in low hollows & island meadows)
+  const puddles: WaterPuddle[] = [];
+  if (map.biome !== 'cyber_citadel') {
+    const targetPuddles = map.biome === 'desert_oasis' ? 32 : map.biome === 'volcanic_ember' ? 40 : 96;
+    const hollows = terraces.filter((t) => t.variant === 1);
+    const pointNearRoad = (qx: number, qy: number, pad: number) => {
+      for (const rd of roads) {
+        for (let rIdx = 0; rIdx < rd.pts.length - 1; rIdx++) {
+          if (pointToSegment(qx, qy, rd.pts[rIdx].x, rd.pts[rIdx].y, rd.pts[rIdx + 1].x, rd.pts[rIdx + 1].y).dist < pad) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (let i = 0; i < targetPuddles * 5 && puddles.length < targetPuddles; i++) {
+      let px = 0;
+      let py = 0;
+      if (hollows.length > 0 && i % 2 === 0) {
+        const hol = hollows[i % hollows.length];
+        const ha = tRng() * Math.PI * 2;
+        const hd = tRng() * 0.62;
+        px = Math.max(110, Math.min(w - 110, hol.x + Math.cos(ha) * hol.rx * hd));
+        py = Math.max(110, Math.min(h - 110, hol.y + Math.sin(ha) * hol.ry * hd));
+      } else if (islands.length > 0) {
+        const isl = islands[i % islands.length];
+        const ia = tRng() * Math.PI * 2;
+        const id = 0.18 + tRng() * 0.64;
+        px = Math.max(110, Math.min(w - 110, isl.x + Math.cos(ia) * isl.rx * id));
+        py = Math.max(110, Math.min(h - 110, isl.y + Math.sin(ia) * isl.ry * id));
+      } else {
+        px = 110 + tRng() * (w - 220);
+        py = 110 + tRng() * (h - 220);
+      }
+      const prx = 28 + tRng() * 52;
+      const pry = prx * (0.58 + tRng() * 0.28);
+      if (!isAreaClear(px, py, prx * 0.7, 250, prx + 8)) continue;
+      if (pointNearRoad(px, py, prx + 26)) continue;
+      let bad = false;
+      for (const pd of puddles) {
+        if (Math.hypot(px - pd.x, py - pd.y) < prx + pd.rx + 34) {
+          bad = true;
+          break;
+        }
+      }
+      if (bad) continue;
+      puddles.push({
+        x: px,
+        y: py,
+        rx: prx,
+        ry: pry,
+        rot: tRng() * Math.PI,
+        seed: Math.floor(tRng() * 100000),
+      });
+    }
   }
 
   const fissures: MagmaFissure[] = [];
@@ -883,6 +1777,7 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
         ry: 28 + tRng() * 52,
         rot: tRng() * Math.PI,
         variant: i % 2,
+        seed: Math.floor(tRng() * 100000),
       });
     }
   }
@@ -897,26 +1792,85 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     }
   }
 
-  const roads: RoadDef[] = [];
-  if (map.features.hasPaths || bridges.length > 0) {
-    roads.push(buildRoadDef(48, h / 2, w - 48, h / 2, 130, tRng));
-    if (
-      map.layout === 'crossroads' ||
-      map.layout === 'citadel_courtyard' ||
-      map.layout === 'fortress_plaza' ||
-      tRng() > 0.3
-    ) {
-      roads.push(buildRoadDef(w / 2, 48, w / 2, h - 48, 110, tRng));
+  // Decorative uninhabited sea stacks / rocky islets outside walkable islands & bridges
+  const islets: IsletDef[] = [];
+  if (dividerKind !== 'dense_forest') {
+    for (let i = 0; i < 180 && islets.length < 24; i++) {
+      const ix = 220 + tRng() * (w - 440);
+      const iy = 180 + tRng() * (h - 360);
+      const irx = 64 + tRng() * 118;
+      const iry = irx * (0.58 + tRng() * 0.32);
+      if (pointInAnyIsland(ix, iy, islands, irx + 110)) continue;
+      if (bridges.some((b) => pointInBridge(ix, iy, b, irx + 85, irx + 85))) continue;
+      if (islets.some((o) => Math.hypot(ix - o.x, iy - o.y) < irx + o.rx + 120)) continue;
+      islets.push({
+        x: ix,
+        y: iy,
+        rx: irx,
+        ry: iry,
+        rot: tRng() * Math.PI,
+        seed: Math.floor(tRng() * 100000),
+        hasTree: dividerKind !== 'deep_canyon' && tRng() > 0.32,
+      });
     }
   }
+
+  // Small weathered wooden piers / coastal jetties projecting out from beaches
+  const docks: DockDef[] = [];
+  if (dividerKind === 'sea' || dividerKind === 'wide_river') {
+    for (let i = 0; i < islands.length && docks.length < 8; i++) {
+      const isl = islands[i];
+      for (let k = 0; k < 2 && docks.length < 8; k++) {
+        const ang = (i * 1.9 + k * Math.PI + tRng() * 0.7) % (Math.PI * 2);
+        const tx = isl.x + Math.cos(ang) * (isl.rx + 300);
+        const ty = isl.y + Math.sin(ang) * (isl.ry + 300);
+        const shore = getIslandShoreToward(isl, tx, ty, -8);
+        if (bridges.some((b) => pointInBridge(shore.x, shore.y, b, 130, 120))) continue;
+        // Skip dock if shore point is actually inside a neighboring overlapping island
+        let crowded = false;
+        for (let j = 0; j < islands.length; j++) {
+          if (j !== i && pointInIsland(shore.x, shore.y, islands[j], 90)) {
+            crowded = true;
+            break;
+          }
+        }
+        if (crowded) continue;
+        docks.push({
+          x: shore.x,
+          y: shore.y,
+          angle: Math.atan2(shore.y - isl.y, shore.x - isl.x),
+          len: 68 + tRng() * 44,
+          seed: Math.floor(tRng() * 100000),
+        });
+      }
+    }
+  }
+
+  const { waterfalls, streams } = buildWaterfallsAndStreams(
+    map,
+    islands,
+    lakes,
+    bridges,
+    docks,
+    spawnCenter,
+    rng
+  );
 
   const world: MapWorldData = {
     map,
     w,
     h,
+    islands,
+    islets,
+    docks,
+    dividerKind,
+    spawnCenter,
     river,
     bridges,
     lakes,
+    streams,
+    waterfalls,
+    puddles,
     houses,
     circles,
     boxes,
@@ -932,7 +1886,7 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     grid,
   };
 
-  if (worldDataCache.size >= 12) {
+  if (worldDataCache.size >= MAX_WORLD_DATA_CACHE) {
     const first = worldDataCache.keys().next().value;
     if (first) worldDataCache.delete(first);
   }
@@ -1044,7 +1998,7 @@ export function resolveMapCollisions(
       }
     }
 
-    // 3. Solid Rotated Ellipse Lakes
+    // 3. Solid Organic Shoreline Lakes
     for (const lk of world.lakes) {
       const dx = px - lk.x;
       const dy = py - lk.y;
@@ -1052,8 +2006,10 @@ export function resolveMapCollisions(
       const s = Math.sin(-lk.rot);
       const lx = dx * c - dy * s;
       const ly = dx * s + dy * c;
-      const rx = lk.rx + radius;
-      const ry = lk.ry + radius;
+      const ang = Math.atan2(ly / Math.max(1, lk.ry), lx / Math.max(1, lk.rx));
+      const wob = getWobblyRadiusMul(lk.seed, ang, 0.11);
+      const rx = lk.rx * wob + radius;
+      const ry = lk.ry * wob + radius;
       const norm = (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry);
       if (norm < 1) {
         const k = norm > 0.0001 ? 1 / Math.sqrt(norm) : 1.05;
@@ -1086,6 +2042,73 @@ export function resolveMapCollisions(
         }
       }
     }
+
+    // 5. Island & Bridge Containment (keeps entities on islands & wooden bridges, out of sea/canyon/dense woods!)
+    if (world.islands.length > 0) {
+      const shorePad = radius * 0.65;
+      const onBridge = world.bridges.some((br) =>
+        pointInBridge(px, py, br, 16, -shorePad)
+      );
+      const onIsland = pointInAnyIsland(px, py, world.islands, -shorePad);
+
+      if (!onBridge && !onIsland) {
+        let bestX = world.spawnCenter.x;
+        let bestY = world.spawnCenter.y;
+        let bestDist = Infinity;
+
+        for (const isl of world.islands) {
+          const dx = px - isl.x;
+          const dy = py - isl.y;
+          const c = Math.cos(-isl.rot);
+          const s = Math.sin(-isl.rot);
+          const lx = dx * c - dy * s;
+          const ly = dx * s + dy * c;
+          const ang = Math.atan2(ly / Math.max(1, isl.ry), lx / Math.max(1, isl.rx));
+          const wob = getWobblyRadiusMul(isl.seed, ang, 0.09);
+          const irx = Math.max(20, isl.rx * wob - shorePad);
+          const iry = Math.max(20, isl.ry * wob - shorePad);
+          const norm = Math.sqrt((lx * lx) / (irx * irx) + (ly * ly) / (iry * iry)) || 1;
+          const clx = lx / norm;
+          const cly = ly / norm;
+          const wc = Math.cos(isl.rot);
+          const ws = Math.sin(isl.rot);
+          const cx = isl.x + clx * wc - cly * ws;
+          const cy = isl.y + clx * ws + cly * wc;
+          const dist = Math.hypot(px - cx, py - cy);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+
+        for (const br of world.bridges) {
+          const dx = px - br.x;
+          const dy = py - br.y;
+          const c = Math.cos(-br.angle);
+          const s = Math.sin(-br.angle);
+          const lx = dx * c - dy * s;
+          const ly = dx * s + dy * c;
+          const maxLx = br.halfLen + 14;
+          const maxLy = Math.max(12, br.halfWidth - shorePad);
+          const clx = Math.max(-maxLx, Math.min(maxLx, lx));
+          const cly = Math.max(-maxLy, Math.min(maxLy, ly));
+          const wc = Math.cos(br.angle);
+          const ws = Math.sin(br.angle);
+          const cx = br.x + clx * wc - cly * ws;
+          const cy = br.y + clx * ws + cly * wc;
+          const dist = Math.hypot(px - cx, py - cy);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestX = cx;
+            bestY = cy;
+          }
+        }
+
+        px = bestX;
+        py = bestY;
+      }
+    }
   }
 
   return { x: px, y: py };
@@ -1112,7 +2135,18 @@ export function findSafeWorldPoint(
       if (test(tx, ty)) return { x: tx, y: ty };
     }
   }
-  return resolveMapCollisions(world.w / 2, world.h / 2, radius, world);
+  const sc = world.spawnCenter;
+  if (test(sc.x, sc.y)) return { x: sc.x, y: sc.y };
+  for (let ring = 1; ring <= 10; ring++) {
+    const dist = ring * 40;
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI * 2) / 10;
+      const tx = sc.x + Math.cos(a) * dist;
+      const ty = sc.y + Math.sin(a) * dist;
+      if (test(tx, ty)) return { x: tx, y: ty };
+    }
+  }
+  return resolveMapCollisions(sc.x, sc.y, radius, world);
 }
 
 function traceSmoothClosedSpline(
@@ -1174,6 +2208,178 @@ function traceScallopedCanopy(
   ctx.closePath();
 }
 
+function rgbaFromHex(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const a = Math.max(0, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+function drawLeafBlade(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  len: number,
+  wid: number,
+  angle: number,
+  fill: string,
+  veinColor: string | null = null,
+  outline = true
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(-len * 0.1, 0);
+  ctx.quadraticCurveTo(len * 0.38, -wid, len, 0);
+  ctx.quadraticCurveTo(len * 0.38, wid, -len * 0.1, 0);
+  ctx.closePath();
+  ctx.fill();
+  if (outline) {
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 0.45;
+    ctx.stroke();
+  }
+  if (veinColor) {
+    ctx.strokeStyle = veinColor;
+    ctx.lineWidth = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len * 0.78, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawTurfAndPebbles(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  pal: ArenaMapDefinition['palette'],
+  rng: () => number,
+  isSnow = false,
+  isDead = false
+) {
+  // Mossy/grassy root turf patch
+  if (!isDead && !isSnow) {
+    ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.22), 0.58);
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.05, r * 0.44, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small sprouting grass blades around root collar
+    for (let g = 0; g < 6; g++) {
+      const gx = (rng() - 0.5) * r * 0.68;
+      const gy = r * (0.04 + (rng() - 0.5) * 0.14);
+      const gh = Math.max(4, r * (0.14 + rng() * 0.1));
+      const tilt = (gx >= 0 ? 1 : -1) * (0.25 + rng() * 0.35);
+      ctx.fillStyle = g % 2 === 0 ? pal.foliageAlt : pal.foliageMain;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.moveTo(gx - 1.3, gy);
+      ctx.quadraticCurveTo(gx + tilt * 2, gy - gh * 0.6, gx + tilt * 4, gy - gh);
+      ctx.quadraticCurveTo(gx + 1.3, gy - gh * 0.45, gx + 1.3, gy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (isSnow) {
+    ctx.fillStyle = 'rgba(226, 242, 255, 0.72)';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.05, r * 0.44, r * 0.19, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2-3 small grey pebbles/stones tucked beside tree roots (as seen in atlas)
+  ctx.strokeStyle = INK_COLOR;
+  ctx.lineWidth = MAP_OUTLINE_WIDTH;
+  for (let p = 0; p < 3; p++) {
+    const px = (p === 0 ? -1 : p === 1 ? 1 : 0.25) * r * (0.18 + p * 0.06);
+    const py = r * (0.06 + (p % 2) * 0.06);
+    const pr = Math.max(2.6, r * (0.085 - p * 0.015));
+    ctx.fillStyle = p === 0 ? pal.stoneLight : shade(pal.stoneColor, p === 2 ? -0.15 : 0);
+    ctx.beginPath();
+    ctx.ellipse(px, py, pr * 1.25, pr * 0.85, (p - 1) * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+function drawLeafPodCluster(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  lobes: number,
+  mainCol: string,
+  litCol: string,
+  darkCol: string,
+  seed: number
+) {
+  const rng = mulberry32(seed);
+  const rot = rng() * Math.PI * 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Scalloped leaf cluster body
+  const g = ctx.createRadialGradient(-rx * 0.28, -ry * 0.32, rx * 0.08, 0, 0, Math.max(rx, ry) * 1.08);
+  g.addColorStop(0, litCol);
+  g.addColorStop(0.55, mainCol);
+  g.addColorStop(1, darkCol);
+  ctx.fillStyle = g;
+  ctx.strokeStyle = INK_COLOR;
+  ctx.lineWidth = MAP_OUTLINE_WIDTH;
+  traceScallopedCanopy(ctx, 0, 0, rx, ry, lobes, rng, 0.24, rot);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp inner leaf highlight blades on upper-left sunlit side
+  const count = Math.max(3, Math.round(lobes * 0.65));
+  for (let i = 0; i < count; i++) {
+    const a = -Math.PI * 0.85 + (i / Math.max(1, count - 1)) * Math.PI * 0.9;
+    const d = rx * (0.28 + rng() * 0.38);
+    drawLeafBlade(
+      ctx,
+      Math.cos(a) * d,
+      Math.sin(a) * d * (ry / Math.max(1, rx)),
+      Math.max(4, rx * 0.28),
+      Math.max(1.9, rx * 0.13),
+      a + (rng() - 0.5) * 0.5,
+      i % 2 === 0 ? litCol : shade(litCol, 0.18),
+      null,
+      true
+    );
+  }
+  ctx.restore();
+}
+
+function traceConiferStarRing(
+  ctx: CanvasRenderingContext2D,
+  radius: number,
+  points: number,
+  innerRatio: number,
+  angleOffset: number,
+  rng: () => number
+) {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const isTip = i % 2 === 0;
+    const a = angleOffset + (i * Math.PI) / points + (rng() - 0.5) * (isTip ? 0.1 : 0.06);
+    const rad = radius * (isTip ? 0.92 + rng() * 0.18 : innerRatio * (0.9 + rng() * 0.18));
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else {
+      const prevA = angleOffset + ((i - 1) * Math.PI) / points;
+      const midA = (prevA + a) * 0.5;
+      const ctrlR = radius * (isTip ? innerRatio * 1.12 : 0.72);
+      ctx.quadraticCurveTo(Math.cos(midA) * ctrlR, Math.sin(midA) * ctrlR, px, py);
+    }
+  }
+  ctx.closePath();
+}
+
 function drawTree(
   ctx: CanvasRenderingContext2D,
   c: CircleObstacle,
@@ -1191,235 +2397,91 @@ function drawTree(
   ctx.lineWidth = MAP_OUTLINE_WIDTH;
   ctx.strokeStyle = INK_COLOR;
 
-  // Dual soft cast ground shadow
-  drawShadow(ctx, 3, 4, r * 1.0, r * 0.88, 0.22);
-  drawShadow(ctx, 0, 1.5, r * 0.72, r * 0.64, 0.14);
+  // Overhead 90-degree top-down ground drop shadow cast softly toward SE (consistent with sunlight from NW)
+  drawShadow(ctx, r * 0.2, r * 0.22, r * 1.0, r * 0.98, 0.28);
+  drawShadow(ctx, r * 0.08, r * 0.08, r * 0.88, r * 0.86, 0.16);
 
-  if (style === 'dead') {
-    // Twisted gnarly root flare & weathered trunk base
-    const rootPts: { x: number; y: number }[] = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI * 2) / 10;
-      const rr = r * (i % 2 === 0 ? 0.44 : 0.28 + rng() * 0.08);
-      rootPts.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr });
-    }
-    ctx.fillStyle = shade(pal.trunkColor, -0.24);
-    traceSmoothClosedSpline(ctx, rootPts);
-    ctx.fill();
-    ctx.stroke();
+  // Determine exact species per biome style & deterministic seed
+  const roll = Math.floor(c.seed) % 10;
+  const isSnow = map.biome === 'frost_glacier';
 
-    const branches = 5 + Math.floor(rng() * 3);
-    for (let i = 0; i < branches; i++) {
-      const a = (i * Math.PI * 2) / branches + (rng() - 0.5) * 0.36;
-      const len = r * (0.76 + rng() * 0.28);
-      const bend = (rng() > 0.5 ? 1 : -1) * (0.22 + rng() * 0.16);
-      const midX = Math.cos(a + bend) * len * 0.52;
-      const midY = Math.sin(a + bend) * len * 0.52;
-      const ex = Math.cos(a) * len;
-      const ey = Math.sin(a) * len;
+  let species:
+    | 'oak'
+    | 'pine'
+    | 'cedar'
+    | 'maple'
+    | 'birch'
+    | 'palm'
+    | 'dead'
+    | 'snow'
+    | 'cherry'
+    | 'golden'
+    | 'flowering'
+    | 'crystal'
+    | 'mushroom'
+    | 'cyber' = 'oak';
 
-      // Tapering sculpted wooden branch body
-      const nx = -Math.sin(a);
-      const ny = Math.cos(a);
-      const baseW = Math.max(3.2, r * 0.13);
-      ctx.fillStyle = shade(pal.trunkColor, -0.14);
-      ctx.strokeStyle = INK_COLOR;
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-      ctx.beginPath();
-      ctx.moveTo(nx * baseW, ny * baseW);
-      ctx.quadraticCurveTo(midX + nx * baseW * 0.45, midY + ny * baseW * 0.45, ex, ey);
-      ctx.quadraticCurveTo(midX - nx * baseW * 0.45, midY - ny * baseW * 0.45, -nx * baseW, -ny * baseW);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+  if (style === 'dead') species = 'dead';
+  else if (style === 'palm') species = 'palm';
+  else if (style === 'crystal') species = 'crystal';
+  else if (style === 'mushroom') species = 'mushroom';
+  else if (style === 'cyber') species = 'cyber';
+  else if (style === 'sakura') species = roll < 7 ? 'cherry' : 'flowering';
+  else if (style === 'pine') species = isSnow ? 'snow' : roll < 5 ? 'pine' : 'cedar';
+  else if (style === 'autumn') species = roll < 5 ? 'maple' : roll < 8 ? 'golden' : 'birch';
+  else if (style === 'ember') species = roll < 7 ? 'maple' : 'dead';
+  else {
+    if (roll < 4) species = 'oak';
+    else if (roll < 6) species = 'birch';
+    else if (roll === 6) species = 'flowering';
+    else if (roll === 7) species = 'pine';
+    else if (roll === 8) species = 'cedar';
+    else species = 'golden';
+  }
 
-      // Sunlit bark highlight ridge
-      ctx.strokeStyle = shade(pal.trunkColor, 0.26);
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(-1, -1);
-      ctx.quadraticCurveTo(midX - 1, midY - 1, ex * 0.92, ey * 0.92);
-      ctx.stroke();
-
-      // Forked organic sub-twig
-      const fAng = a + (rng() > 0.5 ? 0.55 : -0.55);
-      const fx = midX + Math.cos(fAng) * r * 0.42;
-      const fy = midY + Math.sin(fAng) * r * 0.42;
-      ctx.strokeStyle = pal.trunkColor;
-      ctx.lineWidth = Math.max(1.5, r * 0.065);
-      ctx.beginPath();
-      ctx.moveTo(midX, midY);
-      ctx.quadraticCurveTo((midX + fx) * 0.5 + 2, (midY + fy) * 0.5 - 2, fx, fy);
-      ctx.stroke();
-
-      // Glowing wisp / moss bud on gnarled tips
-      if (i % 2 === 0 && map.biome !== 'desert_oasis') {
-        ctx.fillStyle = pal.glowColor;
-        ctx.beginPath();
-        ctx.arc(ex, ey, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.fillStyle = shade(pal.trunkColor, 0.22);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.19, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = shade(pal.trunkColor, -0.42);
-    ctx.beginPath();
-    ctx.arc(1, 1, r * 0.08, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (style === 'pine') {
-    const rot = rng() * Math.PI * 2;
-    const isSnow = map.biome === 'frost_glacier';
-    const tiers = [
-      { s: 1.0, col: shade(pal.foliageMain, -0.24), hi: shade(pal.foliageMain, -0.05), boughs: 9 },
-      { s: 0.78, col: isSnow ? '#CAE4F8' : pal.foliageMain, hi: isSnow ? '#EDF7FF' : pal.foliageAlt, boughs: 8 },
-      { s: 0.54, col: isSnow ? '#E6F4FE' : shade(pal.foliageAlt, -0.08), hi: '#FFFFFF', boughs: 7 },
-      { s: 0.3, col: isSnow ? '#FFFFFF' : pal.foliageAlt, hi: shade(pal.foliageAlt, 0.35), boughs: 6 },
-    ];
-    tiers.forEach((tier, ti) => {
-      const ox = -ti * 1.6;
-      const oy = -ti * 1.6;
-      const outerR = r * tier.s;
-      const g = ctx.createRadialGradient(ox - outerR * 0.25, oy - outerR * 0.25, outerR * 0.08, ox, oy, outerR);
-      g.addColorStop(0, tier.hi);
-      g.addColorStop(0.55, tier.col);
-      g.addColorStop(1, shade(tier.col, -0.24));
-
-      ctx.fillStyle = g;
-      ctx.strokeStyle = INK_COLOR;
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-      ctx.beginPath();
-      for (let i = 0; i < tier.boughs; i++) {
-        const a0 = rot + ti * 0.42 + (i * Math.PI * 2) / tier.boughs;
-        const a1 = rot + ti * 0.42 + ((i + 1) * Math.PI * 2) / tier.boughs;
-        const aMid = (a0 + a1) * 0.5;
-        const notchR = outerR * (0.64 + (rng() - 0.5) * 0.06);
-        const tipR = outerR * (1.02 + (rng() - 0.5) * 0.08);
-        const x0 = ox + Math.cos(a0) * notchR;
-        const y0 = oy + Math.sin(a0) * notchR;
-        const tipX = ox + Math.cos(aMid) * tipR;
-        const tipY = oy + Math.sin(aMid) * tipR;
-        const x1 = ox + Math.cos(a1) * notchR;
-        const y1 = oy + Math.sin(a1) * notchR;
-        const c1x = ox + Math.cos(a0 + (aMid - a0) * 0.5) * outerR * 0.9;
-        const c1y = oy + Math.sin(a0 + (aMid - a0) * 0.5) * outerR * 0.9;
-        const c2x = ox + Math.cos(aMid + (a1 - aMid) * 0.5) * outerR * 0.9;
-        const c2y = oy + Math.sin(aMid + (a1 - aMid) * 0.5) * outerR * 0.9;
-        if (i === 0) ctx.moveTo(x0, y0);
-        ctx.quadraticCurveTo(c1x, c1y, tipX, tipY);
-        ctx.quadraticCurveTo(c2x, c2y, x1, y1);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Delicate radiating bough vein lines
-      ctx.strokeStyle = 'rgba(20, 35, 28, 0.2)';
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-      for (let i = 0; i < tier.boughs; i++) {
-        const aMid = rot + ti * 0.42 + ((i + 0.5) * Math.PI * 2) / tier.boughs;
-        ctx.beginPath();
-        ctx.moveTo(ox + Math.cos(aMid) * outerR * 0.25, oy + Math.sin(aMid) * outerR * 0.25);
-        ctx.lineTo(ox + Math.cos(aMid) * outerR * 0.82, oy + Math.sin(aMid) * outerR * 0.82);
-        ctx.stroke();
-      }
-    });
-  } else if (style === 'palm') {
-    const fronds = 8;
-    const rot = rng() * Math.PI;
-    // Peeking trunk base shadow
-    ctx.fillStyle = shade(pal.trunkColor, -0.2);
-    ctx.beginPath();
-    ctx.ellipse(2.5, 3, r * 0.22, r * 0.18, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (let i = 0; i < fronds; i++) {
-      const a = rot + (i * Math.PI * 2) / fronds + (rng() - 0.5) * 0.16;
-      const len = r * (0.98 + rng() * 0.2);
-      const arch = (i % 2 === 0 ? 1 : -1) * r * 0.12;
-      ctx.save();
-      ctx.rotate(a);
-      const fg = ctx.createLinearGradient(0, -r * 0.28, len, r * 0.28);
-      fg.addColorStop(0, shade(pal.foliageMain, -0.16));
-      fg.addColorStop(0.55, i % 2 === 0 ? pal.foliageMain : pal.foliageAlt);
-      fg.addColorStop(1, shade(pal.foliageAlt, 0.22));
-      ctx.fillStyle = fg;
-      ctx.strokeStyle = INK_COLOR;
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-
-      // Notched feathery frond outline
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(len * 0.32, -r * 0.28 + arch * 0.3, len * 0.52, -r * 0.22 + arch * 0.6);
-      ctx.lineTo(len * 0.56, -r * 0.12 + arch * 0.6);
-      ctx.quadraticCurveTo(len * 0.78, -r * 0.16 + arch * 0.85, len, arch);
-      ctx.quadraticCurveTo(len * 0.74, r * 0.18 + arch * 0.8, len * 0.54, r * 0.13 + arch * 0.5);
-      ctx.lineTo(len * 0.5, r * 0.23 + arch * 0.5);
-      ctx.quadraticCurveTo(len * 0.3, r * 0.28 + arch * 0.25, 0, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Golden central midrib vein
-      ctx.strokeStyle = shade(pal.foliageAlt, 0.3);
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-      ctx.beginPath();
-      ctx.moveTo(3, 0);
-      ctx.quadraticCurveTo(len * 0.5, arch * 0.6, len * 0.88, arch * 0.92);
-      ctx.stroke();
-      ctx.restore();
-    }
-    for (let k = 0; k < 4; k++) {
-      const ca = k * 1.57 + rot;
-      ctx.fillStyle = shade(pal.trunkColor, k % 2 === 0 ? 0.14 : -0.18);
-      ctx.strokeStyle = INK_COLOR;
-      ctx.lineWidth = MAP_OUTLINE_WIDTH;
-      ctx.beginPath();
-      ctx.arc(Math.cos(ca) * 4.5, Math.sin(ca) * 4.5, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (style === 'crystal') {
+  if (species === 'crystal') {
     drawCrystalCluster(ctx, r, map, rng);
-  } else if (style === 'mushroom') {
+    ctx.restore();
+    return;
+  }
+
+  if (species === 'mushroom') {
+    // 2D Top-Down Giant Glowing Mushroom Cap centered straight overhead
     const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.24);
-    aura.addColorStop(0, `${pal.glowColor}55`);
+    aura.addColorStop(0, rgbaFromHex(pal.glowColor, 0.36));
     aura.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
     ctx.arc(0, 0, r * 1.24, 0, Math.PI * 2);
     ctx.fill();
 
-    // Slightly organic wavy mushroom cap instead of rigid circle
-    const capPts: { x: number; y: number }[] = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (i * Math.PI * 2) / 10;
-      const rr = r * (0.88 + (rng() - 0.5) * 0.1);
-      capPts.push({ x: Math.cos(a) * rr, y: Math.sin(a) * rr });
-    }
-    const g = ctx.createRadialGradient(-r * 0.26, -r * 0.3, r * 0.08, 0, 0, r * 0.98);
-    g.addColorStop(0, '#FFFFFF');
-    g.addColorStop(0.24, pal.foliageAlt);
-    g.addColorStop(0.66, pal.foliageMain);
-    g.addColorStop(1, shade(pal.foliageMain, -0.36));
-    ctx.fillStyle = g;
-    traceSmoothClosedSpline(ctx, capPts);
+    const capG = ctx.createRadialGradient(-r * 0.24, -r * 0.26, r * 0.08, 0, 0, r * 1.0);
+    capG.addColorStop(0, '#FFFFFF');
+    capG.addColorStop(0.22, pal.foliageAlt);
+    capG.addColorStop(0.68, pal.foliageMain);
+    capG.addColorStop(1, shade(pal.foliageMain, -0.38));
+    ctx.fillStyle = capG;
+    traceScallopedCanopy(ctx, 0, 0, r * 0.94, r * 0.94, 12, rng, 0.06, rng() * Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    for (let i = 0; i < 7; i++) {
-      const a = i * 0.9 + rng() * 0.35;
-      const d = r * (0.24 + rng() * 0.42);
+    // Subtle concentric gill rim shadow
+    ctx.strokeStyle = rgbaFromHex(shade(pal.foliageMain, -0.45), 0.35);
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial luminous cap spots
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8 + (rng() - 0.5) * 0.45;
+      const dist = r * (i === 0 ? 0.14 : 0.32 + rng() * 0.38);
       ctx.fillStyle = i % 2 === 0 ? '#FFFDF0' : pal.glowColor;
       ctx.beginPath();
       ctx.ellipse(
-        Math.cos(a) * d,
-        Math.sin(a) * d,
-        r * (0.1 + rng() * 0.07),
+        Math.cos(a) * dist,
+        Math.sin(a) * dist,
+        r * (0.09 + rng() * 0.06),
         r * (0.07 + rng() * 0.05),
         a,
         0,
@@ -1427,23 +2489,33 @@ function drawTree(
       );
       ctx.fill();
     }
-  } else if (style === 'cyber') {
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.2);
-    aura.addColorStop(0, `${pal.glowColor}44`);
+    ctx.restore();
+    return;
+  }
+
+  if (species === 'cyber') {
+    // 2D Top-Down Holographic Hex Tree Canopy
+    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, r * 1.25);
+    aura.addColorStop(0, rgbaFromHex(pal.glowColor, 0.3));
     aura.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 1.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = `${pal.glowColor}2E`;
-    ctx.strokeStyle = pal.glowColor;
+    const rot = rng() * Math.PI;
+    ctx.save();
+    ctx.rotate(rot);
+
+    // Outer metallic frame hex
+    ctx.fillStyle = rgbaFromHex(pal.stoneColor, 0.85);
+    ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
-      const px = Math.cos(a) * r * 0.88;
-      const py = Math.sin(a) * r * 0.88;
+      const px = Math.cos(a) * r * 0.9;
+      const py = Math.sin(a) * r * 0.9;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -1451,148 +2523,347 @@ function drawTree(
     ctx.fill();
     ctx.stroke();
 
+    // Inner glowing energy canopy hex
+    ctx.fillStyle = rgbaFromHex(pal.glowColor, 0.28);
+    ctx.strokeStyle = pal.glowColor;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + Math.PI / 6;
+      const px = Math.cos(a) * r * 0.72;
+      const py = Math.sin(a) * r * 0.72;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
 
-    ctx.strokeStyle = `${pal.foliageAlt}BB`;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    // Circuit spokes radiating from center pylon cap
+    ctx.strokeStyle = rgbaFromHex(pal.glowColor, 0.75);
+    ctx.lineWidth = 1.1;
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * r * 0.84, Math.sin(a) * r * 0.84);
-      ctx.stroke();
-    }
-    ctx.fillStyle = pal.trunkColor;
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = pal.glowColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // Unified, non-cluttered painterly scalloped tree canopy (lush, sakura, autumn, ember)
-    const rot = rng() * Math.PI * 2;
-
-    // 1. Subtle peeking root flares on shadowed side for grounded depth
-    ctx.fillStyle = shade(pal.trunkColor, -0.2);
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    for (let k = 0; k < 2; k++) {
-      const ra = 0.65 + k * 0.9;
-      ctx.beginPath();
-      ctx.ellipse(
-        Math.cos(ra) * r * 0.72,
-        Math.sin(ra) * r * 0.72,
-        r * 0.2,
-        r * 0.1,
-        ra,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+      ctx.lineTo(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86);
       ctx.stroke();
     }
 
-    // 2. Single unified scalloped outer canopy silhouette with lush sunlit-to-shaded radial gradient
-    const canopyGrad = ctx.createRadialGradient(
-      -r * 0.28,
-      -r * 0.28,
-      r * 0.1,
-      0,
-      0,
-      r * 1.05
-    );
-    canopyGrad.addColorStop(0, shade(pal.foliageAlt, 0.22));
-    canopyGrad.addColorStop(0.45, pal.foliageMain);
-    canopyGrad.addColorStop(0.82, shade(pal.foliageMain, -0.18));
-    canopyGrad.addColorStop(1, shade(pal.foliageMain, -0.34));
-
-    ctx.fillStyle = canopyGrad;
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    traceScallopedCanopy(ctx, 0, 0, r * 0.86, r * 0.82, 10, rng, 0.2, rot);
-    ctx.fill();
-    ctx.stroke();
-
-    // 3. Soft internal lower-right depth shadow crescent (unstroked — clean painterly volume!)
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = 'rgba(12, 18, 32, 0.18)';
+    ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(r * 0.24, r * 0.26, r * 0.84, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.17, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
 
-    // 4. Layered soft leaf-cluster tufts (unstroked inner foliage clouds + delicate partial sunlit arc strokes)
-    const clusters = [
-      { cx: -r * 0.26, cy: -r * 0.24, rx: r * 0.42, ry: r * 0.36, col: pal.foliageAlt, lobes: 7 },
-      { cx: r * 0.2, cy: -r * 0.14, rx: r * 0.34, ry: r * 0.3, col: shade(pal.foliageMain, 0.08), lobes: 6 },
-      { cx: -r * 0.12, cy: r * 0.22, rx: r * 0.36, ry: r * 0.3, col: shade(pal.foliageMain, -0.06), lobes: 6 },
-    ];
-    clusters.forEach((cl, ci) => {
-      const cg = ctx.createRadialGradient(cl.cx - cl.rx * 0.25, cl.cy - cl.ry * 0.25, 2, cl.cx, cl.cy, cl.rx * 1.1);
-      cg.addColorStop(0, ci === 0 ? shade(pal.foliageAlt, 0.3) : cl.col);
-      cg.addColorStop(1, `${cl.col}00`);
-      ctx.fillStyle = cg;
-      traceScallopedCanopy(ctx, cl.cx, cl.cy, cl.rx, cl.ry, cl.lobes, rng, 0.18, rot + ci);
-      ctx.fill();
+  if (species === 'dead') {
+    // 2D Top-Down Gnarled Bare Tree viewed directly from above (radial twisting branches from central hub)
+    const bark = shade('#7E6D5F', -0.04);
+    const armCount = 6 + (roll % 2);
+    const baseRot = rng() * Math.PI * 2;
 
-      // Delicate partial sunlit rim arc inside crown
-      ctx.strokeStyle = 'rgba(255, 255, 240, 0.24)';
+    for (let i = 0; i < armCount; i++) {
+      const ang = baseRot + (i * Math.PI * 2) / armCount + (rng() - 0.5) * 0.34;
+      const len = r * (0.76 + rng() * 0.28);
+      const bend = (rng() - 0.5) * 0.42;
+      const mx = Math.cos(ang + bend) * len * 0.52;
+      const my = Math.sin(ang + bend) * len * 0.52;
+      const ex = Math.cos(ang) * len;
+      const ey = Math.sin(ang) * len;
+      const nx = -Math.sin(ang);
+      const ny = Math.cos(ang);
+      const bw = Math.max(2.6, r * 0.11);
+
+      ctx.fillStyle = bark;
+      ctx.strokeStyle = INK_COLOR;
       ctx.lineWidth = MAP_OUTLINE_WIDTH;
       ctx.beginPath();
-      ctx.arc(cl.cx, cl.cy, cl.rx * 0.72, Math.PI * 1.05, Math.PI * 1.75);
+      ctx.moveTo(nx * bw, ny * bw);
+      ctx.quadraticCurveTo(mx + nx * bw * 0.45, my + ny * bw * 0.45, ex, ey);
+      ctx.quadraticCurveTo(mx - nx * bw * 0.45, my - ny * bw * 0.45, -nx * bw, -ny * bw);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
+
+      // Sunlit NW upper ridge highlight
+      ctx.strokeStyle = shade(bark, 0.32);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(mx * 0.95, my * 0.95, ex * 0.9, ey * 0.9);
+      ctx.stroke();
+
+      // Forked radial sub-twigs
+      [-1, 1].forEach((side, fi) => {
+        const sPos = fi === 0 ? 0.5 : 0.72;
+        const sx = mx * (sPos / 0.52);
+        const sy = my * (sPos / 0.52);
+        const fa = ang + side * (0.52 + rng() * 0.24);
+        const fl = len * (0.36 - fi * 0.08);
+        ctx.strokeStyle = INK_COLOR;
+        ctx.lineWidth = Math.max(2.0, bw * 0.62);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(fa) * fl, sy + Math.sin(fa) * fl);
+        ctx.stroke();
+
+        ctx.strokeStyle = shade(bark, -0.08);
+        ctx.lineWidth = Math.max(1.1, bw * 0.38);
+        ctx.stroke();
+      });
+    }
+
+    // Center gnarly bark crown cap
+    ctx.fillStyle = shade(bark, 0.16);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = shade(bark, -0.25);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (species === 'palm') {
+    // 2D Top-Down Tropical Palm Tree (360-degree radiating feathered pinnate fronds + central coconuts)
+    const frondCount = 7 + (roll % 2);
+    const baseRot = rng() * Math.PI * 2;
+
+    // Under-frond layer for overhead depth
+    for (let fi = 0; fi < frondCount; fi++) {
+      const fa = baseRot + (fi * Math.PI * 2) / frondCount + (rng() - 0.5) * 0.18;
+      const flen = r * (0.94 + (fi % 2) * 0.14);
+      const isLit = Math.cos(fa + 2.35) > 0;
+      ctx.save();
+      ctx.rotate(fa);
+
+      // Soft shadow beneath each individual frond
+      ctx.strokeStyle = 'rgba(12, 24, 14, 0.2)';
+      ctx.lineWidth = Math.max(3.2, r * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(2, 3);
+      ctx.lineTo(flen * 0.92, 4);
+      ctx.stroke();
+
+      // Central rachis midrib
+      ctx.strokeStyle = '#327A22';
+      ctx.lineWidth = Math.max(1.8, r * 0.06);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(flen, 0);
+      ctx.stroke();
+
+      const pairs = 6;
+      for (let p = 1; p <= pairs; p++) {
+        const pt = p / (pairs + 0.45);
+        const px = flen * pt;
+        const lSize = r * (0.28 * Math.sin(pt * Math.PI) + 0.1);
+        const col = isLit
+          ? p % 2 === 0
+            ? '#8BE548'
+            : '#57C436'
+          : p % 2 === 0
+            ? '#47AA2F'
+            : '#2C7F20';
+        drawLeafBlade(ctx, px, 0, lSize, lSize * 0.25, -0.92 + pt * 0.32, col, null, true);
+        drawLeafBlade(ctx, px, 0, lSize, lSize * 0.25, 0.92 - pt * 0.32, shade(col, -0.14), null, true);
+      }
+      ctx.restore();
+    }
+
+    // Central crown heart & 3 glossy brown coconuts viewed from straight above
+    for (let cn = 0; cn < 3; cn++) {
+      const ca = baseRot + (cn * Math.PI * 2) / 3;
+      ctx.fillStyle = cn === 0 ? '#784A29' : '#57341B';
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ca) * r * 0.11, Math.sin(ca) * r * 0.11, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#A8E858';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (species === 'pine' || species === 'cedar' || species === 'snow') {
+    // 2D Top-Down Concentric Star-Rosette Conifer (Pine, Cedar, Snow Spruce viewed straight from above!)
+    const isCedar = species === 'cedar';
+    const isSnowTree = species === 'snow';
+    const darkCol = isSnowTree ? '#315870' : isCedar ? '#175447' : '#1B5A23';
+    const midCol = isSnowTree ? '#84B5D6' : isCedar ? '#298470' : '#31912E';
+    const litCol = isSnowTree ? '#F4FAFF' : isCedar ? '#55C7A0' : '#6ED148';
+    const baseRot = rng() * Math.PI * 2;
+
+    const layers = [
+      { rad: r * 1.0, pts: isCedar ? 11 : 10, inner: 0.56, rot: baseRot, c0: midCol, c1: darkCol },
+      { rad: r * 0.78, pts: 9, inner: 0.54, rot: baseRot + 0.34, c0: shade(midCol, 0.16), c1: shade(darkCol, 0.08) },
+      { rad: r * 0.55, pts: 8, inner: 0.52, rot: baseRot + 0.68, c0: litCol, c1: midCol },
+      { rad: r * 0.31, pts: 6, inner: 0.5, rot: baseRot + 1.02, c0: isSnowTree ? '#FFFFFF' : shade(litCol, 0.25), c1: litCol },
+    ];
+
+    layers.forEach((ly, li) => {
+      const grad = ctx.createRadialGradient(-ly.rad * 0.24, -ly.rad * 0.26, ly.rad * 0.06, 0, 0, ly.rad);
+      grad.addColorStop(0, ly.c0);
+      grad.addColorStop(1, ly.c1);
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      traceConiferStarRing(ctx, ly.rad, ly.pts, ly.inner, ly.rot, rng);
+      ctx.fill();
+      ctx.stroke();
+
+      // Radial sunlit needle ribs or alpine snow caps along NW conifer arms
+      if (li < 3) {
+        ctx.strokeStyle = isSnowTree ? 'rgba(255,255,255,0.92)' : rgbaFromHex(litCol, 0.58);
+        ctx.lineWidth = isSnowTree ? Math.max(1.8, r * 0.07) : Math.max(1.0, r * 0.038);
+        for (let b = 0; b < ly.pts; b += 2) {
+          const ba = ly.rot + (b * Math.PI * 2) / ly.pts;
+          if (!isSnowTree && Math.cos(ba + 2.35) < -0.25) continue;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ba) * ly.rad * 0.24, Math.sin(ba) * ly.rad * 0.24);
+          ctx.lineTo(Math.cos(ba) * ly.rad * 0.84, Math.sin(ba) * ly.rad * 0.84);
+          ctx.stroke();
+        }
+      }
     });
 
-    // 5. Crisp upper-left crown specular highlight cluster
-    ctx.fillStyle = shade(pal.foliageAlt, 0.36);
-    ctx.globalAlpha = 0.55;
-    traceScallopedCanopy(ctx, -r * 0.28, -r * 0.3, r * 0.22, r * 0.18, 5, rng, 0.18, rot);
+    // Crisp apex tip dot facing straight up at camera
+    ctx.fillStyle = isSnowTree ? '#FFFFFF' : shade(litCol, 0.35);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.0, r * 0.085), 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 1;
     ctx.restore();
+    return;
+  }
 
-    // 6. Delicate leaf clusters, sakura blossoms, or glowing ember buds
-    const dotCount = style === 'sakura' || style === 'ember' ? 8 : 6;
-    for (let i = 0; i < dotCount; i++) {
+  // ---- 2D TOP-DOWN BROADLEAF CANOPY (Oak, Birch, Maple, Golden, Cherry, Flowering) ----
+  const isBirch = species === 'birch';
+  const isMaple = species === 'maple';
+  const isGolden = species === 'golden';
+  const isCherry = species === 'cherry';
+  const isFlowering = species === 'flowering';
+
+  let mainCol = pal.foliageMain;
+  let litCol = pal.foliageAlt;
+  let darkCol = shade(pal.foliageMain, -0.38);
+
+  if (isBirch) {
+    mainCol = '#58B638';
+    litCol = '#A8EC54';
+    darkCol = '#25691D';
+  } else if (isMaple) {
+    mainCol = '#E84A18';
+    litCol = '#FFA928';
+    darkCol = '#9A220B';
+  } else if (isGolden) {
+    mainCol = '#E59400';
+    litCol = '#FFE047';
+    darkCol = '#9B5400';
+  } else if (isCherry) {
+    mainCol = '#F28CB1';
+    litCol = '#FFD9E8';
+    darkCol = '#BA4B76';
+  } else if (isFlowering) {
+    mainCol = '#D275E6';
+    litCol = '#F8D4FF';
+    darkCol = '#8D3AA3';
+  }
+
+  const baseRot = rng() * Math.PI * 2;
+
+  // 1. Deep outer radial base canopy ring (full 360° circular footprint matching collision!)
+  const baseGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r * 1.02);
+  baseGrad.addColorStop(0, mainCol);
+  baseGrad.addColorStop(0.66, shade(mainCol, -0.18));
+  baseGrad.addColorStop(1, darkCol);
+  ctx.fillStyle = baseGrad;
+  ctx.strokeStyle = INK_COLOR;
+  ctx.lineWidth = MAP_OUTLINE_WIDTH;
+  traceScallopedCanopy(ctx, 0, 0, r * 0.98, r * 0.96, 11, rng, 0.16, baseRot);
+  ctx.fill();
+  ctx.stroke();
+
+  // For birch, hint pale silver-white inner radiating twigs subtly beneath airy canopy gaps
+  if (isBirch) {
+    ctx.strokeStyle = 'rgba(235, 240, 246, 0.55)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 4; i++) {
+      const a = baseRot + (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * r * 0.48, Math.sin(a) * r * 0.48);
+      ctx.stroke();
+    }
+  }
+
+  // 2. Overlapping radial leaf-pod clusters forming lush top-down foliage depth
+  const podCount = 5;
+  for (let i = 0; i < podCount; i++) {
+    const a = baseRot + (i * Math.PI * 2) / podCount + (rng() - 0.5) * 0.24;
+    const dist = r * (0.34 + rng() * 0.1);
+    const sunDot = Math.cos(a + 2.35); // positive toward NW sunlight
+    const podLit = sunDot > 0.1;
+    drawLeafPodCluster(
+      ctx,
+      Math.cos(a) * dist,
+      Math.sin(a) * dist,
+      r * 0.48,
+      r * 0.44,
+      7,
+      podLit ? mainCol : shade(mainCol, -0.18),
+      podLit ? litCol : mainCol,
+      darkCol,
+      Math.floor(c.seed) + i * 97
+    );
+  }
+
+  // 3. Sunlit NW top-down crown dome cluster centered slightly upper-left toward sunlight
+  drawLeafPodCluster(
+    ctx,
+    -r * 0.12,
+    -r * 0.12,
+    r * 0.5,
+    r * 0.47,
+    8,
+    shade(litCol, -0.08),
+    shade(litCol, 0.24),
+    mainCol,
+    Math.floor(c.seed) + 701
+  );
+
+  // Blossom highlights for Sakura & Flowering trees + subtle fallen petal specks around rim
+  if (isCherry || isFlowering) {
+    for (let i = 0; i < 9; i++) {
       const a = rng() * Math.PI * 2;
-      const d = r * (0.14 + rng() * 0.56);
-      const dx = Math.cos(a) * d;
-      const dy = Math.sin(a) * d;
-      if (style === 'sakura') {
-        // Tiny 4-petal blossom cluster
-        ctx.fillStyle = i % 2 === 0 ? '#FFFFFF' : '#FFD6E7';
-        for (let p = 0; p < 4; p++) {
-          const pa = (p * Math.PI) / 2 + i;
-          ctx.beginPath();
-          ctx.arc(dx + Math.cos(pa) * 1.7, dy + Math.sin(pa) * 1.7, 1.7, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = '#FFE066';
-        ctx.beginPath();
-        ctx.arc(dx, dy, 1.1, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle =
-          style === 'ember'
-            ? i % 2 === 0
-              ? '#FFE066'
-              : '#FF9F40'
-            : style === 'autumn'
-              ? i % 2 === 0
-                ? '#FEF08A'
-                : '#FB923C'
-              : pal.glowColor;
-        ctx.beginPath();
-        ctx.ellipse(dx, dy, 2.5 + rng() * 1.2, 1.7 + rng() * 0.9, a, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const d = r * (0.15 + rng() * 0.65);
+      ctx.fillStyle = i % 2 === 0 ? '#FFFFFF' : '#FFE3F1';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(1.6, r * 0.052), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (isMaple || isGolden) {
+    for (let i = 0; i < 5; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = r * (0.2 + rng() * 0.55);
+      ctx.fillStyle = isGolden ? '#FFF3A0' : '#FFD166';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(1.4, r * 0.042), 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -1608,7 +2879,7 @@ function drawCrystalCluster(
   const pal = map.palette;
   // Ground luminescence
   const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.35);
-  glow.addColorStop(0, `${pal.glowColor}55`);
+  glow.addColorStop(0, rgbaFromHex(pal.glowColor, 0.33));
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
@@ -1642,6 +2913,112 @@ function drawCrystalCluster(
   }
 }
 
+function drawRockCracks(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rad: number,
+  rng: () => number,
+  darkCrack: string,
+  highlightColor: string,
+  glowAccent: string | null = null,
+  crackCount = 3
+) {
+  const buildJaggedLine = (
+    sx: number,
+    sy: number,
+    ex: number,
+    ey: number,
+    steps: number,
+    jitter: number
+  ) => {
+    const pts: { x: number; y: number }[] = [{ x: sx, y: sy }];
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const offset = (rng() - 0.5) * 2 * jitter * Math.sin(t * Math.PI + 0.3);
+      pts.push({
+        x: sx + dx * t + nx * offset,
+        y: sy + dy * t + ny * offset,
+      });
+    }
+    pts.push({ x: ex, y: ey });
+    return pts;
+  };
+
+  const tracePts = (pts: { x: number; y: number }[], ox = 0, oy = 0) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x + ox, pts[0].y + oy);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x + ox, pts[i].y + oy);
+    }
+  };
+
+  for (let cIdx = 0; cIdx < crackCount; cIdx++) {
+    const ang = (cIdx * Math.PI * 2) / crackCount + (rng() - 0.5) * 0.7;
+    const startR = rad * (0.72 + rng() * 0.24);
+    const endR = rad * (0.14 + rng() * 0.36);
+    const sx = cx + Math.cos(ang) * startR;
+    const sy = cy + Math.sin(ang) * startR;
+    const endAng = ang + Math.PI + (rng() - 0.5) * 0.85;
+    const ex = cx + Math.cos(endAng) * endR;
+    const ey = cy + Math.sin(endAng) * endR;
+
+    const mainPts = buildJaggedLine(sx, sy, ex, ey, 5, rad * 0.14);
+
+    // 1. Subtle sunlit ridge bevel next to crack so fissure looks recessed into rock
+    ctx.strokeStyle = highlightColor;
+    ctx.lineWidth = Math.max(0.75, rad * 0.032);
+    tracePts(mainPts, 0.9, 0.95);
+    ctx.stroke();
+
+    // 2. Outer fracture shadow trench + crisp deep crack core
+    ctx.strokeStyle = darkCrack;
+    ctx.lineWidth = Math.max(1.25, rad * (cIdx === 0 ? 0.068 : 0.048));
+    tracePts(mainPts);
+    ctx.stroke();
+
+    // 3. Small Y-fork side fractures branching off the primary crack
+    const forkIndices = cIdx === 0 ? [1, 2, 3] : [2];
+    forkIndices.forEach((fi) => {
+      const anchor = mainPts[Math.min(fi, mainPts.length - 1)];
+      const branchAng = ang + Math.PI + (rng() > 0.5 ? 1 : -1) * (0.65 + rng() * 0.55);
+      const branchLen = rad * (0.22 + rng() * 0.22);
+      const bx = anchor.x + Math.cos(branchAng) * branchLen;
+      const by = anchor.y + Math.sin(branchAng) * branchLen;
+      const subPts = buildJaggedLine(anchor.x, anchor.y, bx, by, 3, rad * 0.07);
+
+      ctx.strokeStyle = highlightColor;
+      ctx.lineWidth = 0.6;
+      tracePts(subPts, 0.65, 0.65);
+      ctx.stroke();
+
+      ctx.strokeStyle = darkCrack;
+      ctx.lineWidth = Math.max(0.75, rad * 0.034);
+      tracePts(subPts);
+      ctx.stroke();
+
+      // Tiny chipped crevice pocket at the crack junction
+      ctx.fillStyle = darkCrack;
+      ctx.beginPath();
+      ctx.arc(anchor.x, anchor.y, Math.max(0.9, rad * 0.042), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Optional glowing magma/crystal seam inside main fracture
+    if (glowAccent && cIdx === 0) {
+      ctx.strokeStyle = glowAccent;
+      ctx.lineWidth = Math.max(0.85, rad * 0.032);
+      tracePts(mainPts);
+      ctx.stroke();
+    }
+  }
+}
+
 function drawRock(
   ctx: CanvasRenderingContext2D,
   c: CircleObstacle,
@@ -1662,7 +3039,7 @@ function drawRock(
   drawShadow(ctx, 4, 5, r * 1.1, r * 0.92, 0.26);
   drawShadow(ctx, 1, 2, r * 0.94, r * 0.8, 0.14);
 
-  // Sculpted helper for smooth organic rounded boulder masses (no sharp polygon corners!)
+  // Sculpted helper for smooth organic rounded boulder masses
   const makeBoulderPts = (cx: number, cy: number, rx: number, ry: number, count: number) => {
     const pts: { x: number; y: number }[] = [];
     for (let i = 0; i < count; i++) {
@@ -1676,7 +3053,7 @@ function drawRock(
     return pts;
   };
 
-  // 1. Companion side boulder tucked naturally against main rock
+  // 1. Companion side boulder tucked naturally against main rock (also cracked!)
   if (r >= 24) {
     const subAngle = 0.75 + rng() * 1.6;
     const subX = Math.cos(subAngle) * r * 0.7;
@@ -1691,6 +3068,22 @@ function drawRock(
     traceSmoothClosedSpline(ctx, subPts);
     ctx.fill();
     ctx.stroke();
+
+    ctx.save();
+    traceSmoothClosedSpline(ctx, subPts);
+    ctx.clip();
+    drawRockCracks(
+      ctx,
+      subX,
+      subY,
+      subR * 0.92,
+      rng,
+      'rgba(18, 22, 36, 0.58)',
+      'rgba(255, 255, 255, 0.22)',
+      null,
+      2
+    );
+    ctx.restore();
   }
 
   // 2. Main sculpted rounded boulder body (smooth Bezier spline silhouette)
@@ -1707,57 +3100,96 @@ function drawRock(
   ctx.fill();
   ctx.stroke();
 
-  // Clip interior rock strata, highlights & biome caps cleanly inside rounded stone
+  // Clip interior rock strata, highlights, cracks & biome caps cleanly inside rounded stone
   ctx.save();
   traceSmoothClosedSpline(ctx, mainPts);
   ctx.clip();
 
   // Soft lower-right ambient shadow rim
-  ctx.fillStyle = 'rgba(10, 14, 24, 0.2)';
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.24)';
   ctx.beginPath();
   ctx.ellipse(r * 0.28, r * 0.3, r * 0.9, r * 0.72, 0.2, 0, Math.PI * 2);
   ctx.fill();
 
-  // Sculpted upper-left stone ridge terrace (smooth curves, zero polygons!)
+  // Chiseled angular 3D stone planes (shaded right facet + sunlit upper-left bevel)
+  ctx.fillStyle = rgbaFromHex(shade(pal.stoneColor, -0.34), 0.48);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(r * 0.98, -r * 0.14);
+  ctx.lineTo(r * 0.68, r * 0.88);
+  ctx.lineTo(-r * 0.18, r * 0.92);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sculpted upper-left stone ridge terrace (smooth curves + crisp plane edge)
   const capPts = makeBoulderPts(-r * 0.14, -r * 0.14, r * 0.62, r * 0.46, 8);
   const capGrad = ctx.createLinearGradient(-r * 0.6, -r * 0.5, r * 0.3, r * 0.3);
-  capGrad.addColorStop(0, shade(pal.stoneLight, 0.28));
+  capGrad.addColorStop(0, shade(pal.stoneLight, 0.32));
   capGrad.addColorStop(0.6, pal.stoneLight);
-  capGrad.addColorStop(1, `${pal.stoneColor}00`);
+  capGrad.addColorStop(1, rgbaFromHex(pal.stoneColor, 0));
   ctx.fillStyle = capGrad;
   traceSmoothClosedSpline(ctx, capPts);
   ctx.fill();
 
+  // Crisp chisel-ridge edge highlight between sunlit & shaded planes
+  ctx.strokeStyle = 'rgba(255, 255, 245, 0.34)';
+  ctx.lineWidth = Math.max(0.85, r * 0.04);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.62, r * 0.16);
+  ctx.lineTo(-r * 0.06, -r * 0.06);
+  ctx.lineTo(r * 0.42, -r * 0.52);
+  ctx.stroke();
+
+  // Mineral grain speckles & pitted stone texture pores
+  for (let p = 0; p < 7; p++) {
+    const pa = rng() * Math.PI * 2;
+    const pd = r * (0.2 + rng() * 0.55);
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(12, 16, 28, 0.28)' : 'rgba(255, 255, 248, 0.22)';
+    ctx.beginPath();
+    ctx.arc(Math.cos(pa) * pd, Math.sin(pa) * pd, Math.max(0.7, r * (0.03 + rng() * 0.035)), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // Crisp sunlit specular bevel highlight
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
   ctx.beginPath();
   ctx.ellipse(-r * 0.28, -r * 0.26, r * 0.26, r * 0.12, -0.42, 0, Math.PI * 2);
   ctx.fill();
 
-  // Organic curved fracture vein with bright micro-bevel edge
-  const crStartX = -r * (0.14 + rng() * 0.12);
-  const crStartY = -r * (0.42 + rng() * 0.12);
-  const crMidX = r * 0.06;
-  const crMidY = -r * 0.04;
-  const crEndX = r * 0.44;
-  const crEndY = r * 0.16;
+  // Multi-branching realistic cracked stone fracture lines with carved bevel depth
+  const crackGlow =
+    map.biome === 'volcanic_ember'
+      ? '#FF8A1F'
+      : map.biome === 'cosmic_crystal' || map.biome === 'cyber_citadel'
+        ? rgbaFromHex(pal.glowColor, 0.72)
+        : null;
+  drawRockCracks(
+    ctx,
+    0,
+    0,
+    r * 0.94,
+    rng,
+    'rgba(16, 20, 34, 0.62)',
+    'rgba(255, 255, 255, 0.26)',
+    crackGlow,
+    r >= 26 ? 3 : 2
+  );
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-  ctx.lineWidth = MAP_OUTLINE_WIDTH;
-  ctx.beginPath();
-  ctx.moveTo(crStartX + 1, crStartY + 1);
-  ctx.quadraticCurveTo(crMidX + 1, crMidY + 1, crEndX + 1, crEndY + 1);
-  ctx.stroke();
+  // Fine weathered surface hairline stress scratches & stone grain pits
+  ctx.strokeStyle = 'rgba(22, 26, 40, 0.28)';
+  ctx.lineWidth = 0.65;
+  for (let st = 0; st < 3; st++) {
+    const sa = rng() * Math.PI * 2;
+    const sd = r * (0.3 + rng() * 0.4);
+    const sx = Math.cos(sa) * sd;
+    const sy = Math.sin(sa) * sd;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(sa + 0.9) * r * 0.18, sy + Math.sin(sa + 0.9) * r * 0.18);
+    ctx.stroke();
+  }
 
-  ctx.strokeStyle = 'rgba(20, 24, 38, 0.44)';
-  ctx.beginPath();
-  ctx.moveTo(crStartX, crStartY);
-  ctx.quadraticCurveTo(crMidX, crMidY, crEndX, crEndY);
-  ctx.moveTo(crMidX, crMidY);
-  ctx.quadraticCurveTo(-r * 0.1, r * 0.14, -r * 0.26, r * 0.34);
-  ctx.stroke();
-
-  // Biome-specific natural crust (snow cap, molten seam, velvet moss, or embedded crystal)
+  // Biome-specific natural crust (snow cap, molten ember spark, velvet moss, or embedded crystal)
   if (map.biome === 'frost_glacier') {
     const snowPts = makeBoulderPts(-r * 0.12, -r * 0.18, r * 0.56, r * 0.38, 8);
     ctx.fillStyle = '#F2FAFF';
@@ -1767,15 +3199,10 @@ function drawRock(
     ctx.fill();
     ctx.stroke();
   } else if (map.biome === 'volcanic_ember') {
-    ctx.strokeStyle = '#FF7B00';
-    ctx.lineWidth = 1.4;
+    ctx.fillStyle = '#FFE066';
     ctx.beginPath();
-    ctx.moveTo(crStartX, crStartY);
-    ctx.quadraticCurveTo(crMidX, crMidY, crEndX, crEndY);
-    ctx.stroke();
-    ctx.strokeStyle = '#FFE066';
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.stroke();
+    ctx.arc(0, 0, Math.max(1.4, r * 0.06), 0, Math.PI * 2);
+    ctx.fill();
   } else if (
     map.biome === 'enchanted_forest' ||
     map.biome === 'mushroom_swamp' ||
@@ -1795,9 +3222,9 @@ function drawRock(
   } else if (map.biome === 'cyber_citadel' || map.biome === 'cosmic_crystal') {
     ctx.fillStyle = pal.glowColor;
     ctx.beginPath();
-    ctx.moveTo(crMidX, crMidY - 5);
-    ctx.lineTo(crMidX + 7, crMidY + 1);
-    ctx.lineTo(crMidX - 1, crMidY + 5);
+    ctx.moveTo(0, -5);
+    ctx.lineTo(7, 1);
+    ctx.lineTo(-1, 5);
     ctx.closePath();
     ctx.fill();
   }
@@ -2296,17 +3723,17 @@ function getBridgeTheme(map: ArenaMapDefinition): BridgeTheme {
       };
     case 'desert_oasis':
       return {
-        deckBase: '#C9A46D',
-        deckAlt: '#BA945E',
-        railMain: '#B98C52',
-        railTop: '#E5C58E',
+        deckBase: '#B8844E',
+        deckAlt: '#A3703E',
+        railMain: '#9C6B3B',
+        railTop: '#DEAC72',
         railTrim: '#5CC9C2',
         stoneMain: '#C7A06A',
         stoneLight: '#E8CB9B',
         stoneDark: '#87663D',
         lanternGlow: '#FFE299',
-        rivetColor: '#916B3A',
-        isStoneDeck: true,
+        rivetColor: '#5C4024',
+        isStoneDeck: false,
         isAlloy: false,
         hasSnow: false,
         hasMoss: false,
@@ -2314,17 +3741,17 @@ function getBridgeTheme(map: ArenaMapDefinition): BridgeTheme {
       };
     case 'haunted_ruins':
       return {
-        deckBase: '#5B616E',
-        deckAlt: '#4D5360',
-        railMain: '#454B59',
-        railTop: '#788090',
+        deckBase: '#785842',
+        deckAlt: '#664935',
+        railMain: '#5C4332',
+        railTop: '#947259',
         railTrim: '#7CD9BE',
         stoneMain: '#545B69',
         stoneLight: '#8790A1',
         stoneDark: '#303540',
         lanternGlow: '#82F2C8',
         rivetColor: '#2B2F3A',
-        isStoneDeck: true,
+        isStoneDeck: false,
         isAlloy: false,
         hasSnow: false,
         hasMoss: true,
@@ -2333,17 +3760,17 @@ function getBridgeTheme(map: ArenaMapDefinition): BridgeTheme {
     case 'cosmic_crystal':
     case 'sky_floating':
       return {
-        deckBase: shade(pal.stoneLight, -0.06),
-        deckAlt: shade(pal.stoneLight, -0.14),
-        railMain: shade(pal.stoneColor, 0.06),
-        railTop: '#F3F4FA',
+        deckBase: pal.bridgeColor,
+        deckAlt: shade(pal.bridgeColor, -0.14),
+        railMain: shade(pal.bridgeColor, 0.08),
+        railTop: shade(pal.bridgeColor, 0.25),
         railTrim: pal.glowColor,
         stoneMain: pal.stoneColor,
         stoneLight: '#ECEEF8',
         stoneDark: shade(pal.stoneColor, -0.3),
         lanternGlow: pal.glowColor,
         rivetColor: shade(pal.glowColor, -0.25),
-        isStoneDeck: true,
+        isStoneDeck: false,
         isAlloy: false,
         hasSnow: false,
         hasMoss: false,
@@ -2640,7 +4067,16 @@ function drawBridge(ctx: CanvasRenderingContext2D, b: BridgeDef, map: ArenaMapDe
   });
 
   // ---- 1. INCOMPLETE & CRUMBLING RIVER PIERS (پایه های ناقص و ستون های شکسته روی آب) ----
-  const pierPositions = L > 190 ? [-L * 0.25, L * 0.25] : [0];
+  const pierCount = Math.max(1, Math.min(7, Math.floor(L / 210)));
+  const pierPositions: number[] = [];
+  if (pierCount === 1) {
+    pierPositions.push(0);
+  } else {
+    for (let pi = 0; pi < pierCount; pi++) {
+      const t = (pi + 1) / (pierCount + 1) - 0.5;
+      pierPositions.push(t * L);
+    }
+  }
   for (let pi = 0; pi < pierPositions.length; pi++) {
     const px = pierPositions[pi];
     [-1, 1].forEach((side, si) => {
@@ -2902,7 +4338,7 @@ function drawBridge(ctx: CanvasRenderingContext2D, b: BridgeDef, map: ArenaMapDe
   ctx.fillRect(-L / 2 + 6, -W * 0.18, L - 12, W * 0.36);
 
   // ---- 6. BROKEN STONE COLUMNS, INCOMPLETE RAILINGS & SAGGING ROPES ----
-  const postCount = L > 190 ? 6 : 5;
+  const postCount = Math.max(5, Math.min(18, Math.round(L / 80)));
   [-1, 1].forEach((side) => {
     const railLineY = side * (W / 2 + 2.5);
     const curbY = side === -1 ? -W / 2 - 2 : W / 2 - 5;
@@ -3078,161 +4514,229 @@ function drawBush(
 ) {
   const rng = mulberry32(Math.floor(seed));
   const pal = map.palette;
-  const rot = rng() * Math.PI * 2;
+  const variant = Math.floor(seed) % 5; // 0: Shrub, 1: Bush, 2: Dense Bush, 3: Berry Bush, 4: Flowering/Dead Bush
+  const isArid = map.biome === 'desert_oasis' || map.biome === 'volcanic_ember';
+
   ctx.save();
   ctx.translate(x, y);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.lineWidth = MAP_OUTLINE_WIDTH;
   ctx.strokeStyle = INK_COLOR;
-  drawShadow(ctx, 2, 3, r * 1.02, r * 0.82, 0.22);
 
-  // Unified scalloped bush silhouette (no messy intersecting circle outlines!)
-  const bushGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r * 1.02);
-  bushGrad.addColorStop(0, shade(pal.foliageAlt, 0.24));
-  bushGrad.addColorStop(0.5, pal.foliageMain);
-  bushGrad.addColorStop(1, shade(pal.foliageMain, -0.32));
+  // Overhead 90-degree top-down drop shadow cast subtly SE
+  drawShadow(ctx, r * 0.16, r * 0.18, r * 0.96, r * 0.92, 0.24);
 
-  ctx.fillStyle = bushGrad;
-  traceScallopedCanopy(ctx, 0, 0, r * 0.88, r * 0.78, 8, rng, 0.22, rot);
-  ctx.fill();
-  ctx.stroke();
+  if (variant === 4 && isArid) {
+    // 2D Top-Down Dead Bush (dry forked brittle twigs radiating 360° from center)
+    const baseRot = rng() * Math.PI * 2;
+    for (let i = 0; i < 6; i++) {
+      const ang = baseRot + (i * Math.PI * 2) / 6 + (rng() - 0.5) * 0.3;
+      const len = r * (0.85 + rng() * 0.25);
+      const ex = Math.cos(ang) * len;
+      const ey = Math.sin(ang) * len;
+      ctx.strokeStyle = shade(pal.trunkColor, 0.08);
+      ctx.lineWidth = Math.max(1.4, r * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
 
-  // Internal shaded rim & sunlit leaf tufts clipped cleanly inside shrub
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = 'rgba(12, 18, 30, 0.16)';
-  ctx.beginPath();
-  ctx.arc(r * 0.24, r * 0.24, r * 0.82, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = pal.foliageAlt;
-  ctx.globalAlpha = 0.72;
-  traceScallopedCanopy(ctx, -r * 0.18, -r * 0.2, r * 0.45, r * 0.36, 6, rng, 0.18, rot);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Delicate internal leaf arc highlights
-  ctx.strokeStyle = 'rgba(255, 255, 240, 0.26)';
-  ctx.lineWidth = MAP_OUTLINE_WIDTH;
-  ctx.beginPath();
-  ctx.arc(-r * 0.15, -r * 0.18, r * 0.42, Math.PI * 1.05, Math.PI * 1.8);
-  ctx.stroke();
-  ctx.restore();
-
-  // Tiny blooming wildflowers, berries, or snow tufts
-  if (map.biome !== 'cyber_citadel' && rng() > 0.15) {
-    const count = 4;
-    for (let i = 0; i < count; i++) {
-      const fx = (rng() - 0.5) * r * 1.05;
-      const fy = (rng() - 0.5) * r * 0.8;
-      if (map.biome === 'sakura_sanctuary' || map.biome === 'enchanted_forest') {
-        ctx.fillStyle =
-          map.biome === 'sakura_sanctuary'
-            ? i % 2 === 0
-              ? '#FFF0F6'
-              : '#FF85A1'
-            : i % 2 === 0
-              ? '#FFF3B0'
-              : pal.glowColor;
+      [-0.42, 0.42].forEach((side) => {
+        const sx = ex * 0.56;
+        const sy = ey * 0.56;
+        ctx.lineWidth = Math.max(0.9, r * 0.055);
         ctx.beginPath();
-        ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(fx - 0.6, fy - 0.6, 0.9, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = map.biome === 'frost_glacier' ? '#E0F2FE' : pal.glowColor;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 2.1 + rng() * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(ang + side) * r * 0.38, sy + Math.sin(ang + side) * r * 0.38);
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+    return;
+  }
+
+  const baseRot = rng() * Math.PI * 2;
+  const rx = variant === 2 ? r * 0.92 : r * 0.98;
+  const ry = variant === 2 ? r * 0.88 : r * 0.94;
+
+  // Main overhead scalloped shrub cluster centered directly at (0, 0)
+  drawLeafPodCluster(
+    ctx,
+    0,
+    0,
+    rx,
+    ry,
+    variant === 2 ? 10 : 9,
+    pal.foliageMain,
+    pal.foliageAlt,
+    shade(pal.foliageMain, -0.38),
+    Math.floor(seed) + 13
+  );
+  // NW sunlit inner crown lobe
+  drawLeafPodCluster(
+    ctx,
+    -rx * 0.16,
+    -ry * 0.16,
+    rx * 0.62,
+    ry * 0.6,
+    7,
+    pal.foliageAlt,
+    shade(pal.foliageAlt, 0.24),
+    pal.foliageMain,
+    Math.floor(seed) + 41
+  );
+
+  // Subtle radial accent for Berry & Flowering bushes from straight above
+  if (variant === 3 && map.biome !== 'cyber_citadel') {
+    for (let i = 0; i < 7; i++) {
+      const a = baseRot + (i * Math.PI * 2) / 7 + (rng() - 0.5) * 0.3;
+      const d = r * (0.2 + rng() * 0.45);
+      const bx = Math.cos(a) * d;
+      const by = Math.sin(a) * d;
+      ctx.fillStyle = '#E11D2E';
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(bx, by, Math.max(2.1, r * 0.105), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(bx - 0.6, by - 0.6, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (variant === 4) {
+    const fCol = map.biome === 'sakura_sanctuary' ? '#FFD6E7' : '#F48FB1';
+    for (let i = 0; i < 6; i++) {
+      const a = baseRot + (i * Math.PI * 2) / 6 + (rng() - 0.5) * 0.3;
+      const d = r * (0.18 + rng() * 0.45);
+      const fx = Math.cos(a) * d;
+      const fy = Math.sin(a) * d;
+      ctx.fillStyle = i % 2 === 0 ? fCol : '#FFFFFF';
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(fx, fy, Math.max(2.0, r * 0.1), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFE066';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 0.85, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
+
   ctx.restore();
 }
 
 function drawGroundDetail(ctx: CanvasRenderingContext2D, d: GroundDetail, map: ArenaMapDefinition) {
   const pal = map.palette;
+  const rng = mulberry32(Math.floor(d.seed) + 17);
   ctx.save();
   ctx.translate(d.x, d.y);
-  ctx.rotate(d.angle);
 
   if (d.kind === 'tuft') {
-    ctx.strokeStyle = shade(pal.foliageMain, -0.22);
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.fillStyle = pal.foliageMain;
-    [-0.38, 0, 0.38].forEach((tilt, idx) => {
+    // 2D Top-Down Grass Clump radial blade star
+    ctx.rotate(d.angle);
+    const blades = 6 + Math.floor(rng() * 3);
+    for (let i = 0; i < blades; i++) {
+      const a = (i * Math.PI * 2) / blades + (rng() - 0.5) * 0.25;
+      const blen = d.r * (0.95 + rng() * 0.55);
+      drawLeafBlade(
+        ctx,
+        0,
+        0,
+        blen,
+        Math.max(1.3, d.r * 0.22),
+        a,
+        i % 2 === 0 ? pal.foliageAlt : pal.foliageMain,
+        null,
+        true
+      );
+    }
+  } else if (d.kind === 'flower') {
+    // 2D Top-Down Leaf Rosette Cushion + flat overhead 5-petal daisies
+    ctx.rotate(d.angle);
+    for (let l = 0; l < 5; l++) {
+      const a = (l * Math.PI * 2) / 5;
+      drawLeafBlade(ctx, 0, 0, d.r * 1.15, 2.2, a, pal.foliageMain, null, true);
+    }
+
+    const blooms = [
+      { bx: -d.r * 0.42, by: -d.r * 0.34, col: '#FFFFFF' },
+      { bx: d.r * 0.42, by: d.r * 0.26, col: map.biome === 'sakura_sanctuary' ? '#FFD6E7' : '#FDE047' },
+      { bx: 0, by: -d.r * 0.05, col: map.biome === 'sakura_sanctuary' ? '#FF9EC4' : '#FFFFFF' },
+    ];
+    blooms.forEach((bl) => {
       ctx.save();
-      ctx.rotate(tilt);
-      const bh = d.r * (idx === 1 ? 1.85 : 1.45);
+      ctx.translate(bl.bx, bl.by);
+      ctx.fillStyle = bl.col;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = 0.45;
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 2.3, Math.sin(a) * 2.3, 1.9, 1.15, a, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
-      ctx.moveTo(-1.3, 0);
-      ctx.quadraticCurveTo(-0.9, -bh * 0.65, 0, -bh);
-      ctx.quadraticCurveTo(0.9, -bh * 0.65, 1.3, 0);
-      ctx.closePath();
+      ctx.arc(0, 0, 1.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
       ctx.restore();
     });
-  } else if (d.kind === 'flower') {
-    const pColor =
-      map.biome === 'sakura_sanctuary'
-        ? '#FFD6E7'
-        : map.biome === 'frost_glacier'
-          ? '#BAE6FD'
-          : map.biome === 'volcanic_ember'
-            ? '#FF9F40'
-            : pal.glowColor;
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.fillStyle = pColor;
-    for (let i = 0; i < 5; i++) {
-      const a = (i * Math.PI * 2) / 5;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * 3.0, Math.sin(a) * 3.0, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#FFF3B0';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
   } else if (d.kind === 'fern') {
-    ctx.fillStyle = shade(pal.foliageMain, 0.08);
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    for (let i = 0; i < 5; i++) {
-      const a = (i * Math.PI * 2) / 5;
+    // 2D Top-Down Radial Fern Rosette (5 pinnate fronds radiating 360° outward)
+    ctx.rotate(d.angle);
+    const frondCount = 5;
+    for (let i = 0; i < frondCount; i++) {
+      const ang = (i * Math.PI * 2) / frondCount + (rng() - 0.5) * 0.2;
+      const len = d.r * (1.45 + (i % 2) * 0.35);
       ctx.save();
-      ctx.rotate(a);
+      ctx.rotate(ang);
+      ctx.strokeStyle = shade(pal.foliageMain, -0.35);
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(d.r * 0.65, -d.r * 0.45, d.r * 1.45, 0);
-      ctx.quadraticCurveTo(d.r * 0.65, d.r * 0.45, 0, 0);
+      ctx.lineTo(len, 0);
+      ctx.stroke();
+
+      const pairs = 4;
+      for (let p = 1; p <= pairs; p++) {
+        const t = p / (pairs + 0.55);
+        const px = len * t;
+        const lw = d.r * 0.45 * (1 - t * 0.48);
+        const col = p % 2 === 0 ? pal.foliageAlt : pal.foliageMain;
+        drawLeafBlade(ctx, px, 0, lw, lw * 0.34, -0.88, col, null, true);
+        drawLeafBlade(ctx, px, 0, lw, lw * 0.34, 0.88, shade(col, -0.1), null, true);
+      }
+      ctx.restore();
+    }
+  } else if (d.kind === 'clover') {
+    ctx.rotate(d.angle);
+    const lobes = rng() > 0.22 ? 3 : 4;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 0.45;
+    for (let i = 0; i < lobes; i++) {
+      const a = (i * Math.PI * 2) / lobes;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = i % 2 === 0 ? pal.foliageAlt : shade(pal.foliageMain, 0.08);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(2.4, -3.2, 4.4, -1.2);
+      ctx.lineTo(3.3, 0);
+      ctx.lineTo(4.4, 1.2);
+      ctx.quadraticCurveTo(2.4, 3.2, 0, 0);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
-    ctx.fillStyle = pal.foliageAlt;
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (d.kind === 'clover') {
-    ctx.fillStyle = shade(pal.foliageAlt, -0.05);
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * 2.5, Math.sin(a) * 2.5, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
   } else if (d.kind === 'stepping_stone') {
+    ctx.rotate(d.angle);
     ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.beginPath();
     ctx.ellipse(1.2, 1.6, d.r * 1.45, d.r * 1.05, 0, 0, Math.PI * 2);
@@ -3244,11 +4748,8 @@ function drawGroundDetail(ctx: CanvasRenderingContext2D, d: GroundDetail, map: A
     ctx.ellipse(0, 0, d.r * 1.4, d.r * 1.0, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.24)';
-    ctx.beginPath();
-    ctx.ellipse(-d.r * 0.35, -d.r * 0.28, d.r * 0.65, d.r * 0.38, -0.2, 0, Math.PI * 2);
-    ctx.fill();
   } else if (d.kind === 'pebble' || d.kind === 'cobble') {
+    ctx.rotate(d.angle);
     ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.beginPath();
     ctx.ellipse(1, 1.2, d.r * 0.96, d.r * 0.72, 0, 0, Math.PI * 2);
@@ -3260,11 +4761,8 @@ function drawGroundDetail(ctx: CanvasRenderingContext2D, d: GroundDetail, map: A
     ctx.ellipse(0, 0, d.r * 0.92, d.r * 0.68, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.24)';
-    ctx.beginPath();
-    ctx.ellipse(-d.r * 0.25, -d.r * 0.18, d.r * 0.4, d.r * 0.24, 0, 0, Math.PI * 2);
-    ctx.fill();
   } else if (d.kind === 'petal') {
+    ctx.rotate(d.angle);
     ctx.fillStyle = map.biome === 'sakura_sanctuary' ? '#FFB3C6' : pal.foliageAlt;
     ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
@@ -3274,32 +4772,40 @@ function drawGroundDetail(ctx: CanvasRenderingContext2D, d: GroundDetail, map: A
     ctx.fill();
     ctx.stroke();
   } else if (d.kind === 'mushroom_mini') {
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.beginPath();
-    ctx.ellipse(1, 1.5, d.r * 0.76, d.r * 0.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = pal.foliageMain;
-    ctx.strokeStyle = INK_COLOR;
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.beginPath();
-    ctx.arc(0, 0, d.r * 0.78, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FFFDF0';
-    ctx.beginPath();
-    ctx.arc(-1.2, -1.2, 1.5, 0, Math.PI * 2);
-    ctx.arc(1.8, 1.0, 1.1, 0, Math.PI * 2);
-    ctx.fill();
+    // 2D Top-Down Twin Red-Capped Spotted Toadstools viewed from directly above
+    ctx.rotate(d.angle);
+    const drawToadstoolTop = (ox: number, oy: number, sc: number) => {
+      const mr = d.r * 0.72 * sc;
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.arc(ox + 1.2, oy + 1.4, mr, 0, Math.PI * 2);
+      ctx.fill();
+
+      const capCol = map.biome === 'mushroom_swamp' ? pal.foliageMain : '#DC2626';
+      ctx.fillStyle = capCol;
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(ox, oy, mr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFDF0';
+      ctx.beginPath();
+      ctx.arc(ox - mr * 0.32, oy - mr * 0.25, Math.max(1.0, mr * 0.22), 0, Math.PI * 2);
+      ctx.arc(ox + mr * 0.28, oy + mr * 0.18, Math.max(0.9, mr * 0.18), 0, Math.PI * 2);
+      ctx.arc(ox + mr * 0.15, oy - mr * 0.38, Math.max(0.75, mr * 0.14), 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawToadstoolTop(d.r * 0.52, d.r * 0.3, 0.72);
+    drawToadstoolTop(-d.r * 0.28, -d.r * 0.14, 1.0);
   } else if (d.kind === 'moss') {
-    ctx.fillStyle = `${pal.foliageMain}48`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, d.r * 1.7, d.r * 1.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = `${pal.foliageAlt}38`;
-    ctx.beginPath();
-    ctx.ellipse(-d.r * 0.3, -d.r * 0.2, d.r * 0.85, d.r * 0.55, 0, 0, Math.PI * 2);
+    ctx.rotate(d.angle);
+    ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.1), 0.36);
+    traceWobblyShape(ctx, 0, 0, d.r * 1.75, d.r * 1.15, Math.floor(d.seed), 16, 0.22);
     ctx.fill();
   } else {
+    ctx.rotate(d.angle);
     ctx.strokeStyle = map.biome === 'volcanic_ember' ? '#FF6B00AA' : 'rgba(0,0,0,0.28)';
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     ctx.beginPath();
@@ -3361,49 +4867,164 @@ function drawBrazier(ctx: CanvasRenderingContext2D, c: CircleObstacle, map: Aren
 function drawStump(ctx: CanvasRenderingContext2D, c: CircleObstacle, map: ArenaMapDefinition) {
   const pal = map.palette;
   const r = c.drawR;
+  const rng = mulberry32(Math.floor(c.seed));
+  const variant = Math.floor(c.seed) % 4; // 0: Fallen Log, 1: Fallen Tree, 2-3: Stump
+  const isSnow = map.biome === 'frost_glacier';
   ctx.save();
   ctx.translate(c.x, c.y);
-  drawShadow(ctx, 2, 3, r * 1.15, r * 0.92, 0.25);
 
-  // Outer bark rim
-  ctx.fillStyle = shade(pal.trunkColor, -0.2);
+  if (variant === 0 || variant === 1) {
+    // Fallen Log or Fallen Tree tilted diagonally up-right matching atlas Environment Props
+    const isFallenTree = variant === 1;
+    const len = isFallenTree ? r * 1.45 : r * 1.25;
+    const rad = isFallenTree ? r * 0.42 : r * 0.44;
+    const ang = (c.seed % 2 === 0 ? -0.44 : -2.68); // Slight diagonal tilt
+
+    // Ground shadow & grass under log
+    drawShadow(ctx, r * 0.14, r * 0.12, len * 0.95, rad * 1.15, 0.25);
+    drawTurfAndPebbles(ctx, r * 1.18, pal, rng, isSnow, false);
+
+    ctx.save();
+    ctx.rotate(ang);
+
+    // Main horizontal trunk cylinder
+    const logGrad = ctx.createLinearGradient(0, -rad, 0, rad);
+    logGrad.addColorStop(0, shade(pal.trunkColor, 0.22));
+    logGrad.addColorStop(0.5, pal.trunkColor);
+    logGrad.addColorStop(1, shade(pal.trunkColor, -0.38));
+
+    ctx.fillStyle = logGrad;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    ctx.beginPath();
+    ctx.moveTo(-len * 0.72, -rad * 0.92);
+    ctx.lineTo(len * 0.72, isFallenTree ? -rad * 0.62 : -rad * 0.86);
+    ctx.ellipse(
+      len * 0.72,
+      0,
+      rad * (isFallenTree ? 0.34 : 0.44),
+      rad * (isFallenTree ? 0.62 : 0.86),
+      0,
+      -Math.PI / 2,
+      Math.PI / 2
+    );
+    ctx.lineTo(-len * 0.72, rad * 0.92);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Horizontal bark furrows & knot
+    ctx.strokeStyle = rgbaFromHex(shade(pal.trunkColor, -0.46), 0.68);
+    ctx.lineWidth = 0.9;
+    [-0.4, 0, 0.38].forEach((f, idx) => {
+      ctx.beginPath();
+      ctx.moveTo(-len * (0.48 - idx * 0.08), rad * f);
+      ctx.quadraticCurveTo(0, rad * (f + 0.08), len * (0.52 - idx * 0.05), rad * f * 0.82);
+      ctx.stroke();
+    });
+
+    // Cut / uprooted end face at left
+    ctx.fillStyle = shade(pal.trunkColor, 0.38);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    ctx.beginPath();
+    ctx.ellipse(-len * 0.72, 0, rad * 0.46, rad * 0.92, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(68, 42, 22, 0.42)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(-len * 0.72, 0, rad * 0.25, rad * 0.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Snapped bare branch stubs for Fallen Tree
+    if (isFallenTree) {
+      const drawStubBranch = (bx: number, by: number, tx: number, ty: number, w: number) => {
+        ctx.fillStyle = shade(pal.trunkColor, 0.08);
+        ctx.strokeStyle = INK_COLOR;
+        ctx.lineWidth = MAP_OUTLINE_WIDTH * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(bx - w * 0.5, by);
+        ctx.lineTo(tx - w * 0.2, ty);
+        ctx.lineTo(tx + w * 0.2, ty);
+        ctx.lineTo(bx + w * 0.5, by);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      };
+      drawStubBranch(len * 0.24, -rad * 0.65, len * 0.58, -rad * 2.05, rad * 0.46);
+      drawStubBranch(len * 0.44, -rad * 1.25, len * 0.76, -rad * 1.75, rad * 0.28);
+      drawStubBranch(len * 0.58, rad * 0.38, len * 0.96, rad * 1.25, rad * 0.38);
+      drawStubBranch(len * 0.72, -rad * 0.12, len * 1.12, -rad * 0.45, rad * 0.32);
+    }
+
+    ctx.restore();
+
+    // Small moss/grass clump overlapping the log base like in the atlas
+    ctx.fillStyle = isSnow ? '#C5DCEB' : pal.foliageMain;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = 0.8;
+    for (let g = -1; g <= 1; g++) {
+      ctx.beginPath();
+      ctx.moveTo(g * 4 - 2, r * 0.26);
+      ctx.quadraticCurveTo(g * 5, r * 0.02, g * 6 + 1, -r * 0.08);
+      ctx.quadraticCurveTo(g * 4 + 3, r * 0.08, g * 4 + 2, r * 0.26);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // 2D Top-Down Stump Cross-Section with radiating roots & growth rings
+  drawShadow(ctx, r * 0.16, r * 0.18, r * 1.08, r * 1.02, 0.26);
+
+  // Flared bark root spurs radiating 360° outward
+  const rootRot = rng() * Math.PI * 2;
+  ctx.fillStyle = shade(pal.trunkColor, -0.22);
   ctx.strokeStyle = INK_COLOR;
   ctx.lineWidth = MAP_OUTLINE_WIDTH;
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = (i * Math.PI * 2) / 10;
-    const rr = r * (i % 2 === 0 ? 1.05 : 0.92);
-    if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  for (let i = 0; i < 6; i++) {
+    const a = rootRot + (i * Math.PI * 2) / 6 + (rng() - 0.5) * 0.25;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.ellipse(r * 0.66, 0, r * 0.44, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
 
-  // Inner cut heartwood
-  ctx.fillStyle = shade(pal.trunkColor, 0.34);
+  // Dark outer bark ring
+  ctx.fillStyle = shade(pal.trunkColor, -0.28);
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Concentric growth rings (0.5 outline)
-  ctx.strokeStyle = 'rgba(60,36,18,0.38)';
-  ctx.lineWidth = MAP_OUTLINE_WIDTH;
-  [0.5, 0.28].forEach((f) => {
+  // Top flat circular wood cut surface with concentric rings & split crack
+  ctx.fillStyle = shade(pal.trunkColor, 0.38);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.66, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(68, 42, 22, 0.42)';
+  [0.48, 0.3, 0.15].forEach((f) => {
     ctx.beginPath();
     ctx.arc(0, 0, r * f, 0, Math.PI * 2);
     ctx.stroke();
   });
 
-  // Little moss patch on one side
-  ctx.fillStyle = `${pal.foliageAlt}CC`;
-  ctx.strokeStyle = INK_COLOR;
-  ctx.lineWidth = MAP_OUTLINE_WIDTH;
+  // Radial wood check crack
+  ctx.strokeStyle = shade(pal.trunkColor, -0.5);
   ctx.beginPath();
-  ctx.ellipse(-r * 0.55, -r * 0.35, r * 0.35, r * 0.24, -0.5, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(rootRot) * r * 0.62, Math.sin(rootRot) * r * 0.62);
   ctx.stroke();
+
   ctx.restore();
 }
 
@@ -3464,6 +5085,244 @@ function intersectsRect(
   return x + pad >= rx0 && x - pad <= rx1 && y + pad >= ry0 && y - pad <= ry1;
 }
 
+function drawStaticWaterfallCliffChute(
+  ctx: CanvasRenderingContext2D,
+  wf: WaterfallDef,
+  map: ArenaMapDefinition,
+  isOverview: boolean
+) {
+  const pal = map.palette;
+  const cPal = getCascadePalette(map);
+  const hw = wf.width * 0.5;
+  const drop = wf.dropH;
+  const wRng = mulberry32(wf.seed + 19);
+
+  ctx.save();
+  ctx.translate(wf.x, wf.y);
+
+  // Carved dark slick rock notch on the cliff face behind the falling cascade
+  ctx.fillStyle = shade(pal.stoneColor, -0.58);
+  ctx.strokeStyle = INK_COLOR;
+  ctx.lineWidth = isOverview ? 2.2 : MAP_OUTLINE_WIDTH;
+  ctx.beginPath();
+  ctx.moveTo(-hw - 10, -4);
+  ctx.lineTo(hw + 10, -4);
+  ctx.lineTo(hw + 15, drop + 6);
+  ctx.quadraticCurveTo(0, drop + 14, -hw - 15, drop + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Wet shimmering stone vertical ridges inside gorge
+  ctx.fillStyle = rgbaFromHex(shade(pal.stoneColor, -0.34), 0.72);
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.92, -2);
+  ctx.lineTo(hw * 0.92, -2);
+  ctx.lineTo(hw * 1.06, drop + 2);
+  ctx.lineTo(-hw * 1.06, drop + 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // Static plunge pool halo & base water tint so static chunks look rich immediately
+  const plungeGrad = ctx.createRadialGradient(0, drop + 4, 2, 0, drop + 4, hw * 1.85);
+  plungeGrad.addColorStop(0, cPal.foamSoft);
+  plungeGrad.addColorStop(0.55, rgbaFromHex(cPal.body, 0.42));
+  plungeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = plungeGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, drop + 5, hw * 1.85, hw * 0.72, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flanking craggy wet cliff rocks & moss cushions at base of fall
+  if (!isOverview) {
+    for (const side of [-1, 1]) {
+      const rx = side * (hw + 9 + wRng() * 4);
+      const ry = drop * 0.76 + (wRng() - 0.5) * 6;
+      ctx.fillStyle = shade(pal.stoneColor, -0.22);
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, 9.5, 6.8, side * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pal.stoneLight;
+      ctx.beginPath();
+      ctx.ellipse(rx - 1.5, ry - 1.8, 4.8, 3.0, side * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (map.waterKind !== 'lava' && map.waterKind !== 'ice') {
+        ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.1), 0.84);
+        ctx.beginPath();
+        ctx.ellipse(rx - side * 2, ry - 3.5, 4.4, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawStaticWaterfallFeeder(
+  ctx: CanvasRenderingContext2D,
+  wf: WaterfallDef,
+  map: ArenaMapDefinition,
+  isOverview: boolean
+) {
+  const pal = map.palette;
+  const cPal = getCascadePalette(map);
+  const hw = wf.width * 0.5;
+  const wRng = mulberry32(wf.seed + 83);
+  const fx = Math.sin(wf.feedAngle) * wf.feedLen;
+  const fy = -Math.cos(wf.feedAngle) * wf.feedLen;
+
+  ctx.save();
+  ctx.translate(wf.x, wf.y);
+
+  // If terrace waterfall inside an island pouring into a lake, draw the 2.5D stone ledge behind the drop!
+  if (wf.kind === 'terrace') {
+    const drop = wf.dropH;
+    ctx.fillStyle = shade(pal.stoneColor, -0.45);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = isOverview ? 2.0 : MAP_OUTLINE_WIDTH;
+    ctx.beginPath();
+    ctx.moveTo(-hw - 16, -2);
+    ctx.quadraticCurveTo(0, -10, hw + 16, -2);
+    ctx.lineTo(hw + 20, drop + 2);
+    ctx.quadraticCurveTo(0, drop + 8, -hw - 20, drop + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Sunlit rocky upper shelf rim on both sides of the spill crest
+    ctx.fillStyle = pal.stoneLight;
+    ctx.beginPath();
+    ctx.ellipse(-hw - 10, 0, 13, 7, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(hw + 10, 0, 13, 7, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Tapered upland feeder brook curving smoothly to the waterfall crest
+  const strokeFeeder = (w: number, color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.quadraticCurveTo(fx * 0.4 + (wRng() - 0.5) * 14, fy * 0.45, 0, 2);
+    ctx.stroke();
+  };
+
+  strokeFeeder(wf.width + 26, rgbaFromHex(shade(pal.foliageMain, -0.24), 0.44));
+  strokeFeeder(wf.width + 14, rgbaFromHex(shade(pal.pathColor, -0.16), 0.68));
+  strokeFeeder(wf.width + 6, cPal.rim);
+  strokeFeeder(wf.width * 0.94, cPal.body);
+  strokeFeeder(wf.width * 0.54, cPal.deep);
+
+  // Flanking mossy crest boulders framing the waterfall spill lip
+  ctx.strokeStyle = INK_COLOR;
+  ctx.lineWidth = isOverview ? 2.0 : MAP_OUTLINE_WIDTH;
+  for (const side of [-1, 1]) {
+    const bx = side * (hw + 6);
+    const by = -2;
+    ctx.fillStyle = shade(pal.stoneColor, -0.12);
+    ctx.beginPath();
+    ctx.ellipse(bx, by, 10, 6.5, side * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = pal.stoneLight;
+    ctx.beginPath();
+    ctx.ellipse(bx - 1.5, by - 1.5, 5.2, 3.2, side * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!isOverview && map.waterKind !== 'lava' && map.waterKind !== 'ice') {
+      ctx.fillStyle = shade(pal.foliageAlt, -0.08);
+      ctx.beginPath();
+      ctx.ellipse(bx + side * 2, by - 3.5, 4.5, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawStaticStream(
+  ctx: CanvasRenderingContext2D,
+  stream: StreamDef,
+  map: ArenaMapDefinition,
+  isOverview: boolean
+) {
+  const pts = stream.pts;
+  if (pts.length < 2) return;
+  const pal = map.palette;
+  const cPal = getCascadePalette(map);
+  const w = stream.width;
+  const sRng = mulberry32(stream.seed + 37);
+
+  const strokeCurve = (lw: number, col: string) => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    traceSmoothCurvePts(ctx, pts);
+    ctx.stroke();
+  };
+
+  strokeCurve(w * 2 + 26, rgbaFromHex(shade(pal.foliageMain, -0.22), 0.42));
+  strokeCurve(w * 2 + 14, rgbaFromHex(shade(pal.pathColor, -0.15), 0.66));
+  strokeCurve(w * 2 + 6, cPal.rim);
+  strokeCurve(w * 2, cPal.body);
+  strokeCurve(w * 1.12, cPal.deep);
+
+  if (!isOverview) {
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    // Natural shallow boulders & shore reeds tucked along the brook banks
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i];
+      const prev = pts[i - 1];
+      const next = pts[i + 1];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const side = i % 2 === 0 ? 1 : -1;
+
+      const bx = p.x + nx * side * (w + 6 + sRng() * 5);
+      const by = p.y + ny * side * (w + 6 + sRng() * 5);
+      ctx.fillStyle = i % 3 === 0 ? pal.stoneLight : pal.stoneColor;
+      ctx.beginPath();
+      ctx.ellipse(bx, by, 5.5 + sRng() * 3.5, 3.8 + sRng() * 2.2, sRng() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Occasional submerged mid-stream stepping stone rock creating whitewater riffles
+      if (i % 3 === 1) {
+        const mx = p.x + nx * ((sRng() - 0.5) * w * 0.7);
+        const my = p.y + ny * ((sRng() - 0.5) * w * 0.7);
+        ctx.fillStyle = shade(pal.stoneColor, -0.12);
+        ctx.beginPath();
+        ctx.ellipse(mx, my, 4.8 + sRng() * 2.5, 3.4 + sRng() * 2, sRng() * 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pal.stoneLight;
+        ctx.beginPath();
+        ctx.ellipse(mx - 1, my - 1, 2.5, 1.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (map.waterKind !== 'lava' && map.waterKind !== 'ice') {
+        const rx = p.x - nx * side * (w + 8);
+        const ry = p.y - ny * side * (w + 8);
+        drawLeafBlade(ctx, rx, ry, 7.2, 2.7, sRng() * Math.PI, pal.foliageAlt, pal.foliageMain, true);
+      }
+    }
+  }
+}
+
 /**
  * Renders any rectangular region of the massive 9000x6000 world seamlessly.
  * Used by both lazy 512x512 LRU chunk caching and overview thumbnail generation.
@@ -3477,7 +5336,7 @@ function renderMapRegion(
   rh: number,
   isOverview = false
 ) {
-  const { map, w, h, river, bridges, lakes, houses, circles, boxes, details, bushes } = world;
+  const { map, w, h, islands, islets, docks, dividerKind, spawnCenter, river, bridges, lakes, streams, waterfalls, houses, circles, boxes, details, bushes } = world;
   const pal = map.palette;
   const rx1 = rx0 + rw;
   const ry1 = ry0 + rh;
@@ -3486,42 +5345,739 @@ function renderMapRegion(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // 1. RICH MULTI-STOP RADIAL GRADIENT TERRAIN (world-space coords => zero chunk seams!)
-  const bg = ctx.createRadialGradient(w * 0.5, h * 0.46, w * 0.05, w * 0.5, h * 0.5, w * 0.68);
-  bg.addColorStop(0, shade(pal.groundBase, 0.14));
-  bg.addColorStop(0.55, pal.groundBase);
-  bg.addColorStop(1, pal.groundEdge);
-  ctx.fillStyle = bg;
-  ctx.fillRect(rx0 - 2, ry0 - 2, rw + 4, rh + 4);
+  const pad = 160;
+  const visibleIslands = islands.filter((isl) =>
+    intersectsRect(isl.x, isl.y, Math.max(isl.rx, isl.ry) + pad, rx0, ry0, rx1, ry1)
+  );
 
-  // Subtle topographic elevated terrace contours (0.5 outline)
+  // 1A. DIVIDER SPACE BACKGROUND BETWEEN ISLANDS (Sea / Wide River / Deep Canyon / Dense Forest)
+  if (dividerKind === 'sea' || dividerKind === 'wide_river') {
+    const seaGrad = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.45,
+      w * 0.06,
+      w * 0.5,
+      h * 0.5,
+      w * 0.72
+    );
+    seaGrad.addColorStop(0, shade(pal.waterColor, dividerKind === 'wide_river' ? -0.04 : -0.14));
+    seaGrad.addColorStop(0.55, pal.waterDeep);
+    seaGrad.addColorStop(1, shade(pal.waterDeep, -0.3));
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(rx0 - 2, ry0 - 2, rw + 4, rh + 4);
+
+    // Seamless world-space bathymetry & current contour ribbons across open water
+    const bandStep = isOverview ? 260 : 180;
+    const yStart = Math.floor((ry0 - 80) / bandStep) * bandStep;
+    const yEnd = ry1 + 80;
+    const xStart = Math.floor((rx0 - 120) / 140) * 140;
+    const xEnd = rx1 + 120;
+    ctx.strokeStyle = rgbaFromHex(pal.waterColor, dividerKind === 'wide_river' ? 0.24 : 0.18);
+    ctx.lineWidth = isOverview ? 28 : 18;
+    for (let y = yStart; y <= yEnd; y += bandStep) {
+      ctx.beginPath();
+      for (let x = xStart; x <= xEnd; x += 140) {
+        const wy =
+          y +
+          Math.sin(x * 0.0018 + y * 0.002 + map.seed) * 44 +
+          Math.cos(x * 0.004 - map.seed * 0.3) * 18;
+        if (x === xStart) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+
+    // Scattered rocky sea stacks & mini green skerries outside walkable islands
+    for (const sk of islets) {
+      if (!intersectsRect(sk.x, sk.y, Math.max(sk.rx, sk.ry) + 70, rx0, ry0, rx1, ry1)) continue;
+      ctx.fillStyle = rgbaFromHex(pal.waterColor, 0.36);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 34, 0, 0, isOverview ? 14 : 22);
+      ctx.fill();
+
+      ctx.fillStyle = rgbaFromHex(pal.waterRim, 0.42);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 16, 0, 0, isOverview ? 14 : 22);
+      ctx.fill();
+
+      // 3D dark sea-cliff shadow & faceted rocky skerry face
+      ctx.fillStyle = shade(pal.stoneColor, -0.44);
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = isOverview ? 2.2 : MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 5, 4, 12, isOverview ? 14 : 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = shade(pal.stoneLight, -0.02);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 0, 0, 0, isOverview ? 14 : 22);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sunlit NW facet highlight & dark rock fracture crack on sea stack
+      ctx.strokeStyle = 'rgba(255, 252, 235, 0.36)';
+      ctx.lineWidth = isOverview ? 2.5 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(sk.x - sk.rx * 0.48, sk.y - sk.ry * 0.18);
+      ctx.lineTo(sk.x - sk.rx * 0.08, sk.y - sk.ry * 0.42);
+      ctx.lineTo(sk.x + sk.rx * 0.28, sk.y - sk.ry * 0.14);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(14, 18, 28, 0.54)';
+      ctx.lineWidth = isOverview ? 2.2 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(sk.x - sk.rx * 0.12, sk.y - sk.ry * 0.16);
+      ctx.lineTo(sk.x + sk.rx * 0.18, sk.y + sk.ry * 0.22);
+      ctx.lineTo(sk.x + sk.rx * 0.44, sk.y + sk.ry * 0.06);
+      ctx.stroke();
+
+      if (sk.hasTree) {
+        ctx.fillStyle = pal.groundBase;
+        ctx.beginPath();
+        appendWobblyIslandPath(ctx, sk, -Math.min(sk.rx, sk.ry) * 0.25, 0, -2, isOverview ? 12 : 18);
+        ctx.fill();
+
+        const crownR = Math.min(sk.rx, sk.ry) * 0.36;
+        ctx.fillStyle = pal.foliageMain;
+        ctx.beginPath();
+        ctx.arc(sk.x - 4, sk.y - 4, crownR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pal.foliageAlt;
+        ctx.beginPath();
+        ctx.arc(sk.x + crownR * 0.28, sk.y + crownR * 0.12, crownR * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Coastal wooden docks & jetties projecting from beaches into water
+    for (const dk of docks) {
+      if (!intersectsRect(dk.x, dk.y, dk.len + 40, rx0, ry0, rx1, ry1)) continue;
+      ctx.save();
+      ctx.translate(dk.x, dk.y);
+      ctx.rotate(dk.angle);
+      ctx.fillStyle = 'rgba(8, 14, 24, 0.32)';
+      ctx.fillRect(2, -13 + 6, dk.len, 26);
+
+      ctx.fillStyle = shade(pal.bridgeColor, -0.14);
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      for (let p = 0; p < dk.len; p += 10) {
+        ctx.fillRect(p, -13, 8, 26);
+        ctx.strokeRect(p, -13, 8, 26);
+      }
+      // Corner wooden mooring posts
+      ctx.fillStyle = shade(pal.trunkColor, -0.1);
+      [
+        [dk.len - 5, -14],
+        [dk.len - 5, 14],
+        [dk.len * 0.45, -14],
+        [dk.len * 0.45, 14],
+      ].forEach(([px, py]) => {
+        ctx.beginPath();
+        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // Turquoise shallow reef halos, warm sandy beach coves & 3D craggy stone cliffs around every island
+    for (const isl of visibleIslands) {
+      ctx.fillStyle = rgbaFromHex(pal.waterColor, 0.46);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 86, 0, 0, isOverview ? 20 : 40);
+      ctx.fill();
+
+      ctx.fillStyle = rgbaFromHex(pal.waterRim, 0.54);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 40, 0, 0, isOverview ? 20 : 40);
+      ctx.fill();
+
+      // Deep coastal drop shadow in water
+      ctx.fillStyle = rgbaFromHex(shade(pal.waterDeep, -0.38), 0.38);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 22, 8, 20, isOverview ? 20 : 40);
+      ctx.fill();
+
+      // Warm golden sandy beach cove shelf with sunlit shallow rim
+      ctx.fillStyle = shade(pal.pathColor, 0.08);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 19, 0, 6, isOverview ? 22 : 44);
+      ctx.fill();
+
+      // Deep cliff base under-wall (steep craggy drop)
+      ctx.fillStyle = shade(pal.stoneColor, -0.46);
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = isOverview ? 2.4 : MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 14, 5, 24, isOverview ? 26 : 52);
+      ctx.fill();
+      ctx.stroke();
+
+      // Mid-cliff faceted stone strata shelf
+      ctx.fillStyle = shade(pal.stoneColor, -0.22);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 9, 2, 12, isOverview ? 26 : 52);
+      ctx.fill();
+
+      // 3D sculpted stone cliff blocks, vertical crag fissures & sunlit ridge facets along wall
+      const cliffSegs = isOverview ? 30 : 60;
+      const cliffRng = mulberry32(isl.seed + 901);
+      for (let cs = 0; cs < cliffSegs; cs++) {
+        const ca0 = (cs / cliffSegs) * Math.PI * 2;
+        const ca1 = ((cs + 1) / cliffSegs) * Math.PI * 2;
+        const caMid = (ca0 + ca1) * 0.5;
+        const exposeScore = Math.sin(caMid) * 0.72 + Math.cos(caMid) * 0.42;
+        if (exposeScore < -0.35) continue;
+
+        const m0 = getWobblyRadiusMul(isl.seed, ca0, 0.14);
+        const m1 = getWobblyRadiusMul(isl.seed, ca1, 0.14);
+        const xTop0 = isl.x + Math.cos(ca0) * (isl.rx * m0 + 4);
+        const yTop0 = isl.y + Math.sin(ca0) * (isl.ry * m0 + 4);
+        const xTop1 = isl.x + Math.cos(ca1) * (isl.rx * m1 + 4);
+        const yTop1 = isl.y + Math.sin(ca1) * (isl.ry * m1 + 4);
+        const xBot1 = isl.x + 5 + Math.cos(ca1) * (isl.rx * m1 + 14);
+        const yBot1 = isl.y + 23 + Math.sin(ca1) * (isl.ry * m1 + 14);
+        const xBot0 = isl.x + 5 + Math.cos(ca0) * (isl.rx * m0 + 14);
+        const yBot0 = isl.y + 23 + Math.sin(ca0) * (isl.ry * m0 + 14);
+
+        // Alternating sunlit & shadowed angular cliff face planes
+        const isLitFacet = (cs + Math.floor(cliffRng() * 2)) % 2 === 0;
+        ctx.fillStyle = isLitFacet
+          ? rgbaFromHex(shade(pal.stoneLight, -0.06), 0.52)
+          : rgbaFromHex(shade(pal.stoneColor, -0.48), 0.62);
+        ctx.beginPath();
+        ctx.moveTo(xTop0, yTop0);
+        ctx.lineTo(xTop1, yTop1);
+        ctx.lineTo(xBot1, yBot1);
+        ctx.lineTo(xBot0, yBot0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Horizontal sedimentary rock strata seam across the cliff face
+        ctx.strokeStyle = 'rgba(10, 14, 24, 0.36)';
+        ctx.lineWidth = isOverview ? 2.4 : 1.05;
+        ctx.beginPath();
+        ctx.moveTo((xTop0 + xBot0) * 0.5, (yTop0 + yBot0) * 0.5);
+        ctx.lineTo((xTop1 + xBot1) * 0.5, (yTop1 + yBot1) * 0.5);
+        ctx.stroke();
+
+        // Vertical jagged cliff fracture crack & bright bevel
+        const jx = (xTop0 + xBot0) * 0.5 + (cliffRng() - 0.5) * 4;
+        const jy = (yTop0 + yBot0) * 0.5;
+        ctx.strokeStyle = 'rgba(8, 12, 20, 0.58)';
+        ctx.lineWidth = isOverview ? 3.2 : 1.35;
+        ctx.beginPath();
+        ctx.moveTo(xTop0, yTop0);
+        ctx.lineTo(jx, jy);
+        ctx.lineTo(xBot0, yBot0);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 250, 235, 0.24)';
+        ctx.lineWidth = isOverview ? 2.2 : 0.9;
+        ctx.beginPath();
+        ctx.moveTo(xTop0 + 1.5, yTop0);
+        ctx.lineTo(jx + 1.5, jy);
+        ctx.stroke();
+
+        // Coastal cliff-foot fallen boulders anchored at shoreline
+        if (cs % 6 === 0 && !isOverview) {
+          const brx = 7 + cliffRng() * 5;
+          const bry = 4.5 + cliffRng() * 3.5;
+          ctx.fillStyle = shade(pal.stoneColor, -0.15);
+          ctx.strokeStyle = INK_COLOR;
+          ctx.lineWidth = MAP_OUTLINE_WIDTH;
+          ctx.beginPath();
+          ctx.ellipse(xBot0 + 2, yBot0 + 2, brx, bry, caMid, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = shade(pal.stoneLight, 0.08);
+          ctx.beginPath();
+          ctx.ellipse(xBot0, yBot0 + 0.5, brx * 0.55, bry * 0.45, caMid, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Sunlit upper rocky cliff crest rim
+      ctx.fillStyle = shade(pal.stoneLight, -0.02);
+      ctx.strokeStyle = 'rgba(18, 24, 38, 0.64)';
+      ctx.lineWidth = isOverview ? 3.2 : MAP_OUTLINE_WIDTH * 1.5;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 5, 0, 2, isOverview ? 22 : 44);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (dividerKind === 'deep_canyon') {
+    const abyssGrad = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      w * 0.05,
+      w * 0.5,
+      h * 0.5,
+      w * 0.72
+    );
+    abyssGrad.addColorStop(0, shade(pal.stoneColor, -0.58));
+    abyssGrad.addColorStop(0.55, shade(pal.groundEdge, -0.66));
+    abyssGrad.addColorStop(1, '#0A0C14');
+    ctx.fillStyle = abyssGrad;
+    ctx.fillRect(rx0 - 2, ry0 - 2, rw + 4, rh + 4);
+
+    // Deep canyon floor geological strata & glowing abyssal fissures
+    const strataStep = 170;
+    const yStart = Math.floor((ry0 - 90) / strataStep) * strataStep;
+    const xStart = Math.floor((rx0 - 140) / 140) * 140;
+    const xEnd = rx1 + 140;
+    for (let y = yStart; y <= ry1 + 90; y += strataStep) {
+      ctx.strokeStyle =
+        map.waterKind === 'lava'
+          ? 'rgba(255, 110, 35, 0.28)'
+          : rgbaFromHex(pal.stoneColor, 0.16);
+      ctx.lineWidth = map.waterKind === 'lava' ? (isOverview ? 10 : 4.5) : 14;
+      ctx.beginPath();
+      for (let x = xStart; x <= xEnd; x += 140) {
+        const wy = y + Math.sin(x * 0.0022 + y * 0.003 + map.seed) * 38;
+        if (x === xStart) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+
+      if (map.waterKind === 'lava') {
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.42)';
+        ctx.lineWidth = isOverview ? 3 : 1.4;
+        ctx.stroke();
+      }
+    }
+
+    // Deep canyon rock spires & crags rising out of the chasm floor
+    for (const sk of islets) {
+      if (!intersectsRect(sk.x, sk.y, Math.max(sk.rx, sk.ry) + 60, rx0, ry0, rx1, ry1)) continue;
+      ctx.fillStyle = shade(pal.stoneColor, -0.5);
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 10, 6, 36, isOverview ? 12 : 20);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = shade(pal.stoneColor, -0.24);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, 0, 0, 0, isOverview ? 12 : 20);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dramatic 3D stepped canyon cliff drops under each plateau island with faceted rock ribs & strata cracks
+    for (const isl of visibleIslands) {
+      ctx.fillStyle = 'rgba(4, 6, 12, 0.6)';
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 48, 15, 92, isOverview ? 22 : 42);
+      ctx.fill();
+
+      ctx.fillStyle = shade(pal.stoneColor, -0.48);
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = isOverview ? 2.4 : MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 25, 8, 58, isOverview ? 22 : 44);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = shade(pal.stoneColor, -0.26);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 14, 4, 29, isOverview ? 24 : 44);
+      ctx.fill();
+      ctx.stroke();
+
+      // Faceted vertical canyon wall buttresses & glowing abyss cracks
+      const cSegs = isOverview ? 28 : 54;
+      const cRng = mulberry32(isl.seed + 511);
+      for (let cs = 0; cs < cSegs; cs++) {
+        const ca0 = (cs / cSegs) * Math.PI * 2;
+        const ca1 = ((cs + 1) / cSegs) * Math.PI * 2;
+        if (Math.sin((ca0 + ca1) * 0.5) < -0.35) continue;
+        const m0 = getWobblyRadiusMul(isl.seed, ca0, 0.14);
+        const m1 = getWobblyRadiusMul(isl.seed, ca1, 0.14);
+        const x0 = isl.x + Math.cos(ca0) * (isl.rx * m0 + 5);
+        const y0 = isl.y + Math.sin(ca0) * (isl.ry * m0 + 5);
+        const x1 = isl.x + Math.cos(ca1) * (isl.rx * m1 + 5);
+        const y1 = isl.y + Math.sin(ca1) * (isl.ry * m1 + 5);
+        const xb1 = isl.x + 8 + Math.cos(ca1) * (isl.rx * m1 + 25);
+        const yb1 = isl.y + 56 + Math.sin(ca1) * (isl.ry * m1 + 25);
+        const xb0 = isl.x + 8 + Math.cos(ca0) * (isl.rx * m0 + 25);
+        const yb0 = isl.y + 56 + Math.sin(ca0) * (isl.ry * m0 + 25);
+
+        ctx.fillStyle =
+          cs % 2 === 0
+            ? rgbaFromHex(shade(pal.stoneLight, -0.1), 0.34)
+            : rgbaFromHex(shade(pal.stoneColor, -0.52), 0.52);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(xb1, yb1);
+        ctx.lineTo(xb0, yb0);
+        ctx.closePath();
+        ctx.fill();
+
+        const jx = (x0 + xb0) * 0.5 + (cRng() - 0.5) * 6;
+        const jy = (y0 + yb0) * 0.5;
+        ctx.strokeStyle = map.waterKind === 'lava' && cs % 4 === 0 ? 'rgba(255, 130, 40, 0.52)' : 'rgba(6, 10, 18, 0.62)';
+        ctx.lineWidth = isOverview ? 3.2 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(jx, jy);
+        ctx.lineTo(xb0, yb0);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = shade(pal.stoneLight, -0.05);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 6, 0, 5, isOverview ? 22 : 44);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else {
+    // dense_forest divider: dark primeval woodland floor under giant impenetrable forest walls
+    const forestGrad = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      w * 0.08,
+      w * 0.5,
+      h * 0.5,
+      w * 0.72
+    );
+    forestGrad.addColorStop(0, shade(pal.foliageMain, -0.44));
+    forestGrad.addColorStop(0.55, shade(pal.groundEdge, -0.42));
+    forestGrad.addColorStop(1, shade(pal.foliageMain, -0.62));
+    ctx.fillStyle = forestGrad;
+    ctx.fillRect(rx0 - 2, ry0 - 2, rw + 4, rh + 4);
+
+    // Mossy glade rim framing each walkable clearing island
+    for (const isl of visibleIslands) {
+      ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.34), 0.72);
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 26, 4, 10, isOverview ? 20 : 40);
+      ctx.fill();
+
+      ctx.fillStyle = shade(pal.pathColor, -0.18);
+      ctx.strokeStyle = 'rgba(18, 24, 34, 0.32)';
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, isl, 8, 0, 0, isOverview ? 22 : 44);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // Carved rocky cliff chutes & plunge basins behind cliff-edge waterfalls (outside island clip!)
+  for (const wf of waterfalls) {
+    if (wf.kind !== 'cliff') continue;
+    if (!intersectsRect(wf.x, wf.y + wf.dropH * 0.5, wf.width + wf.dropH + 45, rx0, ry0, rx1, ry1)) continue;
+    drawStaticWaterfallCliffChute(ctx, wf, map, isOverview);
+  }
+
+  // Spatial query helper for fast chunk rendering
+  const queryIndices = (buckets: number[][], queryPad: number): number[] => {
+    const g = world.grid;
+    const minCx = Math.max(0, Math.floor((rx0 - queryPad) / g.cellSize));
+    const maxCx = Math.min(g.cols - 1, Math.floor((rx1 + queryPad) / g.cellSize));
+    const minCy = Math.max(0, Math.floor((ry0 - queryPad) / g.cellSize));
+    const maxCy = Math.min(g.rows - 1, Math.floor((ry1 + queryPad) / g.cellSize));
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const rowOff = cy * g.cols;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const list = buckets[rowOff + cx];
+        for (let i = 0; i < list.length; i++) {
+          const idx = list[i];
+          if (!seen.has(idx)) {
+            seen.add(idx);
+            out.push(idx);
+          }
+        }
+      }
+    }
+    return out;
+  };
+
+  // 1B. CLIP WALKABLE TERRAIN STRICTLY INSIDE ISLANDS (merged seamlessly if touching!)
+  const hasIslandClip = islands.length > 0;
+  if (hasIslandClip && visibleIslands.length > 0) {
+    ctx.save();
+    ctx.beginPath();
+    for (const isl of visibleIslands) {
+      appendWobblyIslandPath(ctx, isl, 0, 0, 0, isOverview ? 22 : 44);
+    }
+    ctx.clip();
+  }
+
+  if (!hasIslandClip || visibleIslands.length > 0) {
+    // RICH MULTI-STOP RADIAL GRADIENT TERRAIN INSIDE ISLANDS (world-space coords => zero chunk seams!)
+    const bg = ctx.createRadialGradient(
+      spawnCenter.x,
+      spawnCenter.y,
+      w * 0.05,
+      w * 0.5,
+      h * 0.5,
+      w * 0.68
+    );
+    bg.addColorStop(0, shade(pal.groundBase, 0.14));
+    bg.addColorStop(0.55, pal.groundBase);
+    bg.addColorStop(1, pal.groundEdge);
+    ctx.fillStyle = bg;
+    ctx.fillRect(rx0 - 2, ry0 - 2, rw + 4, rh + 4);
+
+    // 3D coastal terrain edge lighting inside island clip (lifts entire island plateau off sea/canyon)
+    if (hasIslandClip && visibleIslands.length > 0) {
+      const edgeBoost = isOverview ? 3.2 : 1;
+      for (const isl of visibleIslands) {
+        ctx.strokeStyle = 'rgba(255, 252, 232, 0.22)';
+        ctx.lineWidth = 7 * edgeBoost;
+        ctx.beginPath();
+        appendWobblyIslandPath(ctx, isl, 0, 5 * edgeBoost * 0.5, 6 * edgeBoost * 0.5, isOverview ? 20 : 38);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(10, 14, 24, 0.24)';
+        ctx.lineWidth = 8 * edgeBoost;
+        ctx.beginPath();
+        appendWobblyIslandPath(ctx, isl, 0, -5 * edgeBoost * 0.5, -6 * edgeBoost * 0.5, isOverview ? 20 : 38);
+        ctx.stroke();
+      }
+    }
+
+  // Sculpted 3D natural hills (variant 0) & sunken concave basins (variant 1) with biome-aware relief
+  const ovBoost = isOverview ? 3.2 : 1;
+  const hillSegs = isOverview ? 26 : 36;
+  const isDesert = map.biome === 'desert_oasis';
+  const isFrost = map.biome === 'frost_glacier';
+  const isVolcanic = map.biome === 'volcanic_ember';
+
   for (const t of world.terraces) {
-    if (!intersectsRect(t.x, t.y, Math.max(t.rx, t.ry) + 12, rx0, ry0, rx1, ry1)) continue;
+    if (!intersectsRect(t.x, t.y, Math.max(t.rx, t.ry) + 52, rx0, ry0, rx1, ry1)) continue;
+    const hRng = mulberry32(t.seed + 13);
     ctx.save();
     ctx.translate(t.x, t.y);
     ctx.rotate(t.rot);
-    ctx.fillStyle = t.variant === 0 ? `${shade(pal.groundAlt, -0.06)}48` : `${shade(pal.groundBase, 0.14)}32`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, t.rx, t.ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.stroke();
+
+    if (t.variant === 0) {
+      // 1. Directional ambient occlusion ground contact shadow shifted down-right
+      ctx.fillStyle = isOverview ? 'rgba(10, 14, 26, 0.28)' : 'rgba(10, 14, 26, 0.21)';
+      traceWobblyShape(ctx, 20, 26, t.rx * 1.05, t.ry * 1.05, t.seed, hillSegs, 0.12);
+      ctx.fill();
+
+      // 2. Outer sculpted flank gradient (NW sunlit slope -> SE deep ambient-occluded shadow)
+      const litCol = isFrost
+        ? '#F2FAFF'
+        : isDesert
+          ? shade(pal.groundAlt, 0.32)
+          : shade(pal.groundAlt, 0.26);
+      const midCol = isVolcanic ? shade(pal.stoneColor, -0.1) : shade(pal.groundBase, 0.06);
+      const darkCol = isVolcanic
+        ? shade(pal.groundEdge, -0.34)
+        : isFrost
+          ? shade(pal.waterColor, -0.22)
+          : shade(pal.groundEdge, -0.28);
+
+      const hillGrad = ctx.createLinearGradient(-t.rx * 0.82, -t.ry * 0.82, t.rx * 0.82, t.ry * 0.82);
+      hillGrad.addColorStop(0, rgbaFromHex(litCol, isOverview ? 0.82 : 0.72));
+      hillGrad.addColorStop(0.5, rgbaFromHex(midCol, isOverview ? 0.58 : 0.46));
+      hillGrad.addColorStop(1, rgbaFromHex(darkCol, isOverview ? 0.76 : 0.62));
+      ctx.fillStyle = hillGrad;
+      traceWobblyShape(ctx, 0, 0, t.rx, t.ry, t.seed, hillSegs, 0.12);
+      ctx.fill();
+
+      // Inner NW sunlit rim bevel + SE dark slope shadow crease
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = isFrost ? 'rgba(255, 255, 255, 0.52)' : 'rgba(255, 255, 240, 0.36)';
+      ctx.lineWidth = 4.6 * ovBoost;
+      traceWobblyShape(ctx, 5 * ovBoost * 0.55, 6 * ovBoost * 0.55, t.rx, t.ry, t.seed, hillSegs, 0.12);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.34)';
+      ctx.lineWidth = 5.2 * ovBoost;
+      traceWobblyShape(ctx, -5 * ovBoost * 0.55, -6 * ovBoost * 0.55, t.rx, t.ry, t.seed, hillSegs, 0.12);
+      ctx.stroke();
+
+      if (isDesert) {
+        // Desert wind-sculpted crescent slip-face shadow & sharp sunlit dune crest spine
+        ctx.fillStyle = rgbaFromHex(shade(pal.groundEdge, -0.28), 0.44);
+        ctx.beginPath();
+        ctx.moveTo(-t.rx * 0.62, -t.ry * 0.2);
+        ctx.quadraticCurveTo(0, -t.ry * 0.05, t.rx * 0.66, t.ry * 0.25);
+        ctx.lineTo(t.rx * 0.72, t.ry * 0.85);
+        ctx.lineTo(-t.rx * 0.72, t.ry * 0.85);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 248, 220, 0.58)';
+        ctx.lineWidth = 2.2 * ovBoost;
+        ctx.beginPath();
+        ctx.moveTo(-t.rx * 0.64, -t.ry * 0.22);
+        ctx.quadraticCurveTo(0, -t.ry * 0.06, t.rx * 0.66, t.ry * 0.24);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Crisp outer topographic contour border
+      ctx.strokeStyle = isOverview ? 'rgba(18, 22, 34, 0.42)' : 'rgba(18, 22, 34, 0.26)';
+      ctx.lineWidth = 1.15 * ovBoost;
+      traceWobblyShape(ctx, 0, 0, t.rx, t.ry, t.seed, hillSegs, 0.12);
+      ctx.stroke();
+
+      // Directional terrain slope hachures on shaded lower-right flank
+      const hachCount = isOverview ? 9 : 16;
+      for (let hIdx = 0; hIdx < hachCount; hIdx++) {
+        const ha = -0.24 + (hIdx / Math.max(1, hachCount - 1)) * (Math.PI * 0.88);
+        const hm = getWobblyRadiusMul(t.seed, ha, 0.12);
+        const x1h = Math.cos(ha) * t.rx * hm * 0.7;
+        const y1h = Math.sin(ha) * t.ry * hm * 0.7;
+        const x2h = Math.cos(ha) * t.rx * hm * 0.96;
+        const y2h = Math.sin(ha) * t.ry * hm * 0.96;
+        ctx.strokeStyle = isVolcanic ? 'rgba(255, 110, 40, 0.22)' : 'rgba(10, 14, 24, 0.24)';
+        ctx.lineWidth = 1.2 * ovBoost;
+        ctx.beginPath();
+        ctx.moveTo(x1h, y1h);
+        ctx.lineTo(x2h, y2h);
+        ctx.stroke();
+      }
+
+      // 3. Secondary stepped terrace ridge (shifted toward upper-left sunlight)
+      const midOffX = -t.rx * 0.065;
+      const midOffY = -t.ry * 0.065;
+      ctx.fillStyle = isOverview ? 'rgba(10, 14, 24, 0.2)' : 'rgba(10, 14, 24, 0.15)';
+      traceWobblyShape(ctx, midOffX + 10, midOffY + 13, t.rx * 0.69, t.ry * 0.67, t.seed + 19, hillSegs - 4, 0.13);
+      ctx.fill();
+
+      const midGrad = ctx.createLinearGradient(-t.rx * 0.55, -t.ry * 0.55, t.rx * 0.55, t.ry * 0.55);
+      midGrad.addColorStop(0, rgbaFromHex(litCol, isOverview ? 0.74 : 0.6));
+      midGrad.addColorStop(1, rgbaFromHex(shade(darkCol, 0.12), isOverview ? 0.48 : 0.36));
+      ctx.fillStyle = midGrad;
+      traceWobblyShape(ctx, midOffX, midOffY, t.rx * 0.67, t.ry * 0.65, t.seed + 19, hillSegs - 4, 0.13);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 242, 0.3)';
+      ctx.lineWidth = 1.2 * ovBoost;
+      ctx.stroke();
+
+      // 4. Upper sunlit hill crown plateau + subtle rocky outcrop stones along shoulder
+      const peakX = -t.rx * 0.12;
+      const peakY = -t.ry * 0.12;
+      const peakGrad = ctx.createRadialGradient(
+        peakX - t.rx * 0.08,
+        peakY - t.ry * 0.08,
+        4,
+        peakX,
+        peakY,
+        Math.max(t.rx, t.ry) * 0.4
+      );
+      peakGrad.addColorStop(0, rgbaFromHex(shade(litCol, 0.12), isOverview ? 0.68 : 0.54));
+      peakGrad.addColorStop(1, rgbaFromHex(litCol, 0.12));
+      ctx.fillStyle = peakGrad;
+      traceWobblyShape(ctx, peakX, peakY, t.rx * 0.37, t.ry * 0.36, t.seed + 43, 22, 0.14);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 245, 0.28)';
+      ctx.lineWidth = 0.95 * ovBoost;
+      ctx.stroke();
+
+      if (!isOverview && !isDesert) {
+        // Subtle sunlit shoulder pebbles anchored along hill terrace step
+        ctx.strokeStyle = INK_COLOR;
+        ctx.lineWidth = MAP_OUTLINE_WIDTH;
+        for (let rs = 0; rs < 3; rs++) {
+          const sa = 0.4 + rs * 1.15 + hRng() * 0.4;
+          const sx = Math.cos(sa) * t.rx * 0.65;
+          const sy = Math.sin(sa) * t.ry * 0.65;
+          ctx.fillStyle = rs % 2 === 0 ? pal.stoneLight : pal.stoneColor;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, 5 + hRng() * 4, 3.4 + hRng() * 2.5, sa, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    } else {
+      // Sunken concave valley / hollow basin: dark NW overhang shadow cast inward + sunlit SE inner wall
+      const hollowGrad = ctx.createRadialGradient(
+        t.rx * 0.11,
+        t.ry * 0.11,
+        t.ry * 0.08,
+        0,
+        0,
+        Math.max(t.rx, t.ry) * 1.05
+      );
+      hollowGrad.addColorStop(0, rgbaFromHex(shade(pal.groundEdge, -0.38), isOverview ? 0.72 : 0.58));
+      hollowGrad.addColorStop(0.6, rgbaFromHex(shade(pal.groundEdge, -0.18), isOverview ? 0.5 : 0.38));
+      hollowGrad.addColorStop(1, rgbaFromHex(pal.groundBase, 0.1));
+      ctx.fillStyle = hollowGrad;
+      traceWobblyShape(ctx, 0, 0, t.rx, t.ry, t.seed, hillSegs, 0.13);
+      ctx.fill();
+
+      // Concave rim lighting: upper-left lip casts deep shadow into basin; lower-right inner wall catches sunlight
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = isOverview ? 'rgba(8, 12, 22, 0.48)' : 'rgba(8, 12, 22, 0.36)';
+      ctx.lineWidth = 6.5 * ovBoost;
+      traceWobblyShape(ctx, 6.5 * ovBoost * 0.55, 8.5 * ovBoost * 0.55, t.rx, t.ry, t.seed, hillSegs, 0.13);
+      ctx.stroke();
+
+      ctx.strokeStyle = isOverview ? 'rgba(255, 252, 235, 0.3)' : 'rgba(255, 252, 235, 0.22)';
+      ctx.lineWidth = 3.2 * ovBoost;
+      traceWobblyShape(ctx, -4.5 * ovBoost * 0.55, -5.5 * ovBoost * 0.55, t.rx, t.ry, t.seed, hillSegs, 0.13);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = isOverview ? 'rgba(16, 20, 32, 0.36)' : 'rgba(16, 20, 32, 0.24)';
+      ctx.lineWidth = 1.05 * ovBoost;
+      traceWobblyShape(ctx, 0, 0, t.rx, t.ry, t.seed, hillSegs, 0.13);
+      ctx.stroke();
+
+      // Recessed mid-step contour shelf
+      ctx.fillStyle = rgbaFromHex(shade(pal.groundEdge, -0.3), isOverview ? 0.5 : 0.36);
+      traceWobblyShape(ctx, t.rx * 0.06, t.ry * 0.06, t.rx * 0.6, t.ry * 0.58, t.seed + 31, 26, 0.14);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10, 14, 24, 0.26)';
+      ctx.lineWidth = 0.85 * ovBoost;
+      ctx.stroke();
+
+      // Deepest damp silt/moss basin floor
+      ctx.fillStyle = rgbaFromHex(shade(pal.groundEdge, -0.42), isOverview ? 0.46 : 0.32);
+      traceWobblyShape(ctx, t.rx * 0.1, t.ry * 0.1, t.rx * 0.32, t.ry * 0.3, t.seed + 57, 20, 0.15);
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
-  // Soft organic meadow / loam patches
+  // Organic feathered meadow / loam patches (soft radial transitions across slopes & flats)
   for (const p of world.patches) {
-    if (!intersectsRect(p.x, p.y, Math.max(p.rx, p.ry) + 8, rx0, ry0, rx1, ry1)) continue;
-    ctx.fillStyle =
+    if (!intersectsRect(p.x, p.y, Math.max(p.rx, p.ry) + 24, rx0, ry0, rx1, ry1)) continue;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    const pCol =
       p.variant === 0
-        ? `${pal.groundAlt}66`
+        ? pal.groundAlt
         : p.variant === 1
-          ? `${shade(pal.groundBase, 0.12)}2A`
-          : `${shade(pal.groundEdge, -0.06)}22`;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, p.rx, p.ry, p.rot, 0, Math.PI * 2);
-    ctx.fill();
+          ? shade(pal.groundBase, 0.16)
+          : shade(pal.groundEdge, -0.1);
+    const alpha = p.variant === 0 ? 0.4 : 0.2;
+    if (isOverview) {
+      ctx.fillStyle = rgbaFromHex(pCol, alpha);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.rx, p.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const pGrad = ctx.createRadialGradient(0, 0, Math.min(p.rx, p.ry) * 0.15, 0, 0, Math.max(p.rx, p.ry));
+      pGrad.addColorStop(0, rgbaFromHex(pCol, alpha));
+      pGrad.addColorStop(0.75, rgbaFromHex(pCol, alpha * 0.65));
+      pGrad.addColorStop(1, rgbaFromHex(pCol, 0));
+      ctx.fillStyle = pGrad;
+      traceWobblyShape(ctx, 0, 0, p.rx, p.ry, p.seed, 24, 0.18);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // 2. BIOME-SPECIFIC SURFACE TEXTURE ARTISTRY (all fine detail lines = 0.5)
@@ -3564,7 +6120,7 @@ function renderMapRegion(
       ctx.stroke();
     }
   } else if (map.biome === 'cyber_citadel') {
-    ctx.strokeStyle = `${pal.glowColor}2E`;
+    ctx.strokeStyle = rgbaFromHex(pal.glowColor, 0.18);
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     const gx0 = Math.max(0, Math.floor(rx0 / 72) * 72);
     const gy0 = Math.max(0, Math.floor(ry0 / 72) * 72);
@@ -3582,7 +6138,7 @@ function renderMapRegion(
     }
     for (const cn of world.circuitNodes) {
       if (!intersectsRect(cn.x, cn.y, 8, rx0, ry0, rx1, ry1)) continue;
-      ctx.fillStyle = `${pal.glowColor}70`;
+      ctx.fillStyle = rgbaFromHex(pal.glowColor, 0.44);
       ctx.beginPath();
       ctx.arc(cn.x, cn.y, 4.2, 0, Math.PI * 2);
       ctx.fill();
@@ -3595,11 +6151,7 @@ function renderMapRegion(
       ctx.ellipse(pc.x, pc.y, pc.rx, pc.ry, pc.rot, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (
-    map.layout === 'citadel_courtyard' ||
-    map.layout === 'fortress_plaza' ||
-    map.layout === 'twin_towers'
-  ) {
+  } else if (map.biome === 'haunted_ruins' || map.stage === 3 || map.stage === 15) {
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     const gx0 = Math.max(0, Math.floor(rx0 / 72) * 72);
@@ -3627,8 +6179,12 @@ function renderMapRegion(
     }
   }
 
-  // Per-chunk deterministic micro-speckle texture (zero seams & zero memory!)
+  // Per-chunk deterministic micro-speckle + lush fine meadow grass blade wisps (zero seams & zero memory!)
   if (!isOverview) {
+    const isGrassyFloor =
+      map.biome !== 'cyber_citadel' &&
+      map.biome !== 'volcanic_ember' &&
+      map.biome !== 'desert_oasis';
     const sMinCx = Math.max(0, Math.floor(rx0 / CHUNK_SIZE));
     const sMaxCx = Math.min(Math.floor(w / CHUNK_SIZE), Math.floor(rx1 / CHUNK_SIZE));
     const sMinCy = Math.max(0, Math.floor(ry0 / CHUNK_SIZE));
@@ -3644,19 +6200,39 @@ function renderMapRegion(
           ctx.arc(bx + sRng() * CHUNK_SIZE, by + sRng() * CHUNK_SIZE, 1.1 + sRng() * 2.1, 0, Math.PI * 2);
           ctx.fill();
         }
+        if (isGrassyFloor) {
+          for (let g = 0; g < 64; g++) {
+            const gx = bx + sRng() * CHUNK_SIZE;
+            const gy = by + sRng() * CHUNK_SIZE;
+            const gh = 4.2 + sRng() * 4.5;
+            ctx.strokeStyle =
+              g % 3 === 0
+                ? rgbaFromHex(pal.foliageAlt, 0.36)
+                : rgbaFromHex(shade(pal.foliageMain, -0.15), 0.32);
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(gx - 2, gy);
+            ctx.quadraticCurveTo(gx - 2.6, gy - gh * 0.6, gx - 3.4, gy - gh);
+            ctx.moveTo(gx + 0.3, gy + 0.4);
+            ctx.quadraticCurveTo(gx + 0.4, gy - gh * 0.65, gx + 0.9, gy - gh * 1.12);
+            ctx.moveTo(gx + 2.4, gy + 0.2);
+            ctx.quadraticCurveTo(gx + 3.1, gy - gh * 0.5, gx + 4.0, gy - gh * 0.85);
+            ctx.stroke();
+          }
+        }
       }
     }
   }
 
-  // 3. WINDING ORGANIC COBBLESTONE ROADS (precomputed)
+  // 3. WINDING ORGANIC COBBLESTONE ROADS ON ISLANDS (precomputed)
   for (const road of world.roads) {
     drawPrecomputedRoad(ctx, road, pal);
   }
 
-  // 4. GRAND CENTRAL SANCTUARY PLAZA
-  if (intersectsRect(w / 2, h / 2, 220, rx0, ry0, rx1, ry1)) {
+  // 4. GRAND CENTRAL SANCTUARY PLAZA ON MAIN STARTING ISLAND (spawnCenter)
+  if (intersectsRect(spawnCenter.x, spawnCenter.y, 220, rx0, ry0, rx1, ry1)) {
     ctx.save();
-    ctx.translate(w / 2, h / 2);
+    ctx.translate(spawnCenter.x, spawnCenter.y);
 
     ctx.fillStyle = shade(pal.stoneColor, -0.22);
     ctx.strokeStyle = INK_COLOR;
@@ -3689,7 +6265,7 @@ function renderMapRegion(
     ctx.stroke();
 
     // 8-point compass rose inlay with crisp 0.5 outline
-    ctx.fillStyle = `${pal.glowColor}44`;
+    ctx.fillStyle = rgbaFromHex(pal.glowColor, 0.27);
     ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     ctx.beginPath();
@@ -3704,7 +6280,7 @@ function renderMapRegion(
     ctx.stroke();
 
     // Fine concentric rune rings (strict 0.5 lineWidth)
-    ctx.strokeStyle = `${pal.glowColor}BB`;
+    ctx.strokeStyle = rgbaFromHex(pal.glowColor, 0.73);
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
     ctx.beginPath();
     ctx.arc(0, 0, 158, 0, Math.PI * 2);
@@ -3717,30 +6293,47 @@ function renderMapRegion(
     ctx.restore();
   }
 
-  // Spatial query helper for fast chunk rendering
-  const queryIndices = (buckets: number[][], pad: number): number[] => {
-    const g = world.grid;
-    const minCx = Math.max(0, Math.floor((rx0 - pad) / g.cellSize));
-    const maxCx = Math.min(g.cols - 1, Math.floor((rx1 + pad) / g.cellSize));
-    const minCy = Math.max(0, Math.floor((ry0 - pad) / g.cellSize));
-    const maxCy = Math.min(g.rows - 1, Math.floor((ry1 + pad) / g.cellSize));
-    const seen = new Set<number>();
-    const out: number[] = [];
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      const rowOff = cy * g.cols;
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const list = buckets[rowOff + cx];
-        for (let i = 0; i < list.length; i++) {
-          const idx = list[i];
-          if (!seen.has(idx)) {
-            seen.add(idx);
-            out.push(idx);
-          }
-        }
-      }
+  // 4b. SECONDARY ISLAND OUTPOST COURTYARDS (so outer islands look fortified & connected like the reference maps)
+  for (let i = 1; i < visibleIslands.length; i++) {
+    const isl = visibleIslands[i];
+    if (isl.rx < 520 || !intersectsRect(isl.x, isl.y, 120, rx0, ry0, rx1, ry1)) continue;
+    ctx.save();
+    ctx.translate(isl.x, isl.y);
+
+    ctx.fillStyle = shade(pal.stoneColor, -0.2);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH;
+    ctx.beginPath();
+    ctx.arc(0, 0, 106, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (let s = 0; s < 12; s++) {
+      const a0 = (s * Math.PI * 2) / 12;
+      const a1 = a0 + Math.PI / 6;
+      ctx.fillStyle = s % 2 === 0 ? shade(pal.stoneLight, -0.06) : pal.stoneColor;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 96, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.stroke();
     }
-    return out;
-  };
+
+    ctx.fillStyle = shade(pal.groundBase, 0.04);
+    ctx.strokeStyle = INK_COLOR;
+    ctx.beginPath();
+    ctx.arc(0, 0, 64, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = rgbaFromHex(pal.glowColor, 0.55);
+    ctx.beginPath();
+    ctx.arc(0, 0, 78, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // 5. FINE GROUND MICRO-DETAILS
   if (!isOverview) {
@@ -3799,39 +6392,229 @@ function renderMapRegion(
     }
   }
 
+  // 6a. WINDING FOREST & MOUNTAIN BROOKS + CLIFF WATERFALL FEEDER CHANNELS
+  for (const stream of streams) {
+    const xs = stream.pts.map((p) => p.x);
+    const ys = stream.pts.map((p) => p.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    if (maxX + 60 < rx0 || minX - 60 > rx1 || maxY + 60 < ry0 || minY - 60 > ry1) continue;
+    drawStaticStream(ctx, stream, map, isOverview);
+  }
+  for (const wf of waterfalls) {
+    if (wf.kind !== 'cliff') continue;
+    if (!intersectsRect(wf.x, wf.y - wf.feedLen * 0.4, wf.feedLen + wf.width + 45, rx0, ry0, rx1, ry1)) continue;
+    drawStaticWaterfallFeeder(ctx, wf, map, isOverview);
+  }
+
+  // 6b. NATURAL 3D MULTI-LOBED WATER PUDDLES & VERNAL POOLS (capillary mud banks, caustics & sky reflections)
+  for (const pd of world.puddles) {
+    const maxR = Math.max(pd.rx, pd.ry);
+    if (!intersectsRect(pd.x, pd.y, maxR + 42, rx0, ry0, rx1, ry1)) continue;
+    const pRng = mulberry32(pd.seed + 11);
+    const pdSegs = isOverview ? 18 : 26;
+    const pdBoost = isOverview ? 2.6 : 1;
+    const hasLobe = pd.seed % 3 !== 0;
+    const lobeX = pd.rx * (pd.seed % 2 === 0 ? 0.58 : -0.56);
+    const lobeY = pd.ry * (pd.seed % 5 < 2 ? 0.38 : -0.36);
+    const lobeRx = pd.rx * 0.52;
+    const lobeRy = pd.ry * 0.5;
+
+    const traceCompositePuddle = (scaleMul: number, offX = 0, offY = 0) => {
+      traceWobblyShape(ctx, offX, offY, pd.rx * scaleMul, pd.ry * scaleMul, pd.seed, pdSegs, 0.2);
+      if (hasLobe) {
+        traceWobblyShape(
+          ctx,
+          offX + lobeX,
+          offY + lobeY,
+          lobeRx * scaleMul,
+          lobeRy * scaleMul,
+          pd.seed + 71,
+          Math.max(12, pdSegs - 6),
+          0.18
+        );
+      }
+    };
+
+    ctx.save();
+    ctx.translate(pd.x, pd.y);
+    ctx.rotate(pd.rot);
+
+    // 1. Outer feathered capillary damp-soil halo
+    ctx.fillStyle = rgbaFromHex(shade(pal.groundEdge, -0.36), isOverview ? 0.54 : 0.42);
+    traceCompositePuddle(1.32);
+    ctx.fill();
+
+    // 2. Inner sculpted wet mud / silt bank shelf
+    ctx.fillStyle = rgbaFromHex(shade(pal.pathColor, -0.2), isOverview ? 0.66 : 0.58);
+    traceCompositePuddle(1.13);
+    ctx.fill();
+
+    // 3. Recessed sunken earth rim
+    ctx.fillStyle = pal.waterRim;
+    ctx.strokeStyle = INK_COLOR;
+    ctx.lineWidth = MAP_OUTLINE_WIDTH * (isOverview ? 1.8 : 1);
+    traceCompositePuddle(1.04);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. Translucent water surface gradient (sky-lit NW -> deeper pool SE)
+    const pGrad = ctx.createRadialGradient(-pd.rx * 0.26, -pd.ry * 0.26, 2, 0, 0, maxR * 1.25);
+    pGrad.addColorStop(0, shade(pal.waterColor, 0.34));
+    pGrad.addColorStop(0.55, pal.waterColor);
+    pGrad.addColorStop(1, pal.waterDeep);
+    ctx.fillStyle = pGrad;
+    traceCompositePuddle(1);
+    ctx.fill();
+
+    ctx.save();
+    traceCompositePuddle(1);
+    ctx.clip();
+
+    // 2.5D concave bank overhang shadow along NW earth lip & glossy wet sunlit rim along SE edge
+    ctx.strokeStyle = 'rgba(8, 12, 22, 0.48)';
+    ctx.lineWidth = 4.5 * pdBoost;
+    traceCompositePuddle(1, 3.2 * pdBoost * 0.6, 4.2 * pdBoost * 0.6);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+    ctx.lineWidth = 2.4 * pdBoost;
+    traceCompositePuddle(1, -2.5 * pdBoost * 0.6, -3 * pdBoost * 0.6);
+    ctx.stroke();
+
+    // Deeper submerged mud/water basin pocket
+    ctx.fillStyle = rgbaFromHex(pal.waterDeep, 0.56);
+    traceWobblyShape(ctx, pd.rx * 0.08, pd.ry * 0.08, pd.rx * 0.56, pd.ry * 0.52, pd.seed + 5, 16, 0.18);
+    ctx.fill();
+
+    // Submerged pebbles, mossy silt & sunken leaves/caustics visible through clear water
+    if (!isOverview) {
+      ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.22), 0.24);
+      traceWobblyShape(ctx, -pd.rx * 0.12, pd.ry * 0.14, pd.rx * 0.34, pd.ry * 0.28, pd.seed + 19, 14, 0.2);
+      ctx.fill();
+
+      for (let st = 0; st < 4; st++) {
+        ctx.fillStyle = rgbaFromHex(st % 2 === 0 ? pal.stoneLight : pal.stoneColor, 0.44);
+        ctx.beginPath();
+        ctx.ellipse(
+          (pRng() - 0.45) * pd.rx * 0.9,
+          (pRng() - 0.45) * pd.ry * 0.85,
+          2.6 + pRng() * 3.8,
+          1.8 + pRng() * 2.4,
+          pRng() * 3,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+
+      // Delicate underwater caustic light-web ribbons
+      if (map.waterKind !== 'lava') {
+        ctx.strokeStyle = 'rgba(220, 248, 255, 0.24)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.ellipse(pd.rx * 0.06, -pd.ry * 0.04, pd.rx * 0.42, pd.ry * 0.26, 0.35, 0.2, 2.3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-pd.rx * 0.14, pd.ry * 0.12, pd.rx * 0.3, pd.ry * 0.18, -0.4, 3.1, 5.2);
+        ctx.stroke();
+      }
+    }
+
+    // Soft sky reflection mirror patch & crisp sunlit water glint arcs
+    ctx.fillStyle = 'rgba(238, 250, 255, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(-pd.rx * 0.22, -pd.ry * 0.2, pd.rx * 0.38, pd.ry * 0.25, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.lineWidth = 1.25 * pdBoost;
+    ctx.beginPath();
+    ctx.ellipse(-pd.rx * 0.18, -pd.ry * 0.18, pd.rx * 0.54, pd.ry * 0.4, 0, -2.5, -0.55);
+    ctx.stroke();
+
+    if (map.waterKind === 'ice') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.15 * pdBoost;
+      ctx.beginPath();
+      ctx.moveTo(-pd.rx * 0.52, -4);
+      ctx.lineTo(2, 6);
+      ctx.lineTo(pd.rx * 0.46, -6);
+      ctx.stroke();
+    } else if (map.waterKind === 'lava') {
+      ctx.fillStyle = '#FFE066';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(pd.rx, pd.ry) * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.beginPath();
+      ctx.arc(-pd.rx * 0.28, -pd.ry * 0.24, 1.9 * pdBoost, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Small natural bank pebbles & shore reed tufts hugging puddle edge (close-up)
+    if (!isOverview) {
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      for (let k = 0; k < 4; k++) {
+        const ka = (k * Math.PI * 2) / 4 + pRng() * 0.8;
+        const km = getWobblyRadiusMul(pd.seed, ka, 0.2);
+        const kx = Math.cos(ka) * (pd.rx * km + 4);
+        const ky = Math.sin(ka) * (pd.ry * km + 4);
+        if (k === 0 && map.waterKind !== 'lava') {
+          drawLeafBlade(ctx, kx, ky, 6.2, 2.3, ka + 0.4, pal.foliageAlt, null, true);
+          drawLeafBlade(ctx, kx + 2, ky + 1, 5.0, 1.9, ka - 0.3, pal.foliageMain, null, true);
+        } else {
+          ctx.fillStyle = k % 2 === 0 ? pal.stoneLight : pal.stoneColor;
+          ctx.beginPath();
+          ctx.ellipse(kx, ky, 3.4, 2.3, ka, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
   for (const lk of lakes) {
-    if (!intersectsRect(lk.x, lk.y, Math.max(lk.rx, lk.ry) + 40, rx0, ry0, rx1, ry1)) continue;
+    if (!intersectsRect(lk.x, lk.y, Math.max(lk.rx, lk.ry) + 46, rx0, ry0, rx1, ry1)) continue;
     const lkRng = mulberry32(lk.seed);
     ctx.save();
     ctx.translate(lk.x, lk.y);
     ctx.rotate(lk.rot);
 
-    ctx.fillStyle = `${shade(pal.foliageMain, -0.22)}50`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, lk.rx + 30, lk.ry + 30, 0, 0, Math.PI * 2);
+    // Organic lush wet-earth / muddy bank skirt hugging the lake's natural coves
+    ctx.fillStyle = rgbaFromHex(shade(pal.foliageMain, -0.22), 0.34);
+    traceWobblyShape(ctx, 0, 0, lk.rx + 32, lk.ry + 32, lk.seed, 44, 0.11);
     ctx.fill();
 
-    ctx.fillStyle = shade(pal.pathColor, -0.1);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, lk.rx + 16, lk.ry + 16, 0, 0, Math.PI * 2);
+    ctx.fillStyle = rgbaFromHex(shade(pal.pathColor, -0.14), 0.65);
+    traceWobblyShape(ctx, 0, 0, lk.rx + 17, lk.ry + 17, lk.seed, 44, 0.11);
     ctx.fill();
 
     ctx.fillStyle = pal.waterRim;
     ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = MAP_OUTLINE_WIDTH;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, lk.rx + 6, lk.ry + 6, 0, 0, Math.PI * 2);
+    traceWobblyShape(ctx, 0, 0, lk.rx + 6, lk.ry + 6, lk.seed, 44, 0.11);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = pal.waterColor;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, lk.rx, lk.ry, 0, 0, Math.PI * 2);
+    // Main water basin with soft shallow-to-deep radial depth
+    const lkGrad = ctx.createRadialGradient(-lk.rx * 0.16, -lk.ry * 0.16, 10, 0, 0, Math.max(lk.rx, lk.ry));
+    lkGrad.addColorStop(0, shade(pal.waterColor, 0.08));
+    lkGrad.addColorStop(0.62, pal.waterColor);
+    lkGrad.addColorStop(1, shade(pal.waterDeep, -0.05));
+    ctx.fillStyle = lkGrad;
+    traceWobblyShape(ctx, 0, 0, lk.rx, lk.ry, lk.seed, 44, 0.11);
     ctx.fill();
 
-    ctx.fillStyle = pal.waterDeep;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, lk.rx * 0.72, lk.ry * 0.68, 0, 0, Math.PI * 2);
+    ctx.fillStyle = rgbaFromHex(pal.waterDeep, 0.78);
+    traceWobblyShape(ctx, lk.rx * 0.04, lk.ry * 0.04, lk.rx * 0.7, lk.ry * 0.66, lk.seed + 7, 36, 0.12);
     ctx.fill();
 
     // Specular sunlit sheen arcs (0.5 lineWidth)
@@ -3840,6 +6623,28 @@ function renderMapRegion(
     ctx.beginPath();
     ctx.ellipse(-lk.rx * 0.12, -lk.ry * 0.12, lk.rx * 0.56, lk.ry * 0.5, 0, -2.4, -0.6);
     ctx.stroke();
+
+    // Shoreline stones & reed tufts nestled cleanly in coves
+    if (!isOverview) {
+      ctx.strokeStyle = INK_COLOR;
+      ctx.lineWidth = MAP_OUTLINE_WIDTH;
+      for (let sh = 0; sh < 12; sh++) {
+        const sa = (sh * Math.PI * 2) / 12 + lkRng() * 0.25;
+        const sm = getWobblyRadiusMul(lk.seed, sa, 0.11);
+        const sx = Math.cos(sa) * (lk.rx * sm + 8);
+        const sy = Math.sin(sa) * (lk.ry * sm + 8);
+        if (sh % 2 === 0) {
+          ctx.fillStyle = sh % 4 === 0 ? pal.stoneLight : pal.stoneColor;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, 6 + lkRng() * 4, 4 + lkRng() * 2.5, sa, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (map.waterKind !== 'lava') {
+          drawLeafBlade(ctx, sx, sy, 8.5, 3.2, sa + 0.5, pal.foliageMain, pal.foliageAlt, true);
+          drawLeafBlade(ctx, sx, sy, 7.2, 2.8, sa - 0.3, pal.foliageAlt, null, true);
+        }
+      }
+    }
 
     if (map.waterKind === 'ice') {
       ctx.strokeStyle = 'rgba(255,255,255,0.88)';
@@ -3895,15 +6700,28 @@ function renderMapRegion(
     ctx.restore();
   }
 
+  // 6c. ROCKY TERRACE WATERFALL LEDGES POURING INTO LAKES
+  for (const wf of waterfalls) {
+    if (wf.kind !== 'terrace') continue;
+    if (!intersectsRect(wf.x, wf.y, wf.feedLen + wf.dropH + wf.width + 40, rx0, ry0, rx1, ry1)) continue;
+    drawStaticWaterfallFeeder(ctx, wf, map, isOverview);
+  }
+
+  } // close (!hasIslandClip || visibleIslands.length > 0) interior terrain block
+
+  if (hasIslandClip && visibleIslands.length > 0) {
+    ctx.restore(); // Release island interior clip so bridges & border props render freely!
+  }
+
   // 7. WALKABLE BRIDGES (padded for bridge surroundings & approaches)
   for (const br of bridges) {
     if (!intersectsRect(br.x, br.y, Math.max(br.halfLen, br.halfWidth) + 78, rx0, ry0, rx1, ry1)) continue;
     drawBridge(ctx, br, map);
   }
 
-  // 8. LOW BUSHES & FLOWER SHRUBS
+  // 8. LOW BUSHES & FLOWER SHRUBS (Y-sorted for crisp 2.5D depth)
   if (!isOverview) {
-    const bIdx = queryIndices(world.grid.bushes, 36);
+    const bIdx = queryIndices(world.grid.bushes, 48).sort((a, b) => bushes[a].y - bushes[b].y);
     for (const idx of bIdx) {
       const b = bushes[idx];
       drawBush(ctx, b.x, b.y, b.r, map, b.seed);
@@ -3923,10 +6741,12 @@ function renderMapRegion(
     if (box.kind === 'crate') drawCrate(ctx, box, map);
   }
 
-  // 11. SOLID CIRCLES (Rocks, Stumps, Barrels, Crystals, Braziers, Towers, then tall Trees)
-  const cIdx = isOverview
-    ? Array.from({ length: circles.length }, (_, i) => i)
-    : queryIndices(world.grid.circles, 120);
+  // 11. SOLID CIRCLES (Rocks, Stumps, Barrels, Crystals, Braziers, Towers, then Y-sorted 2.5D Trees)
+  const cIdx = (
+    isOverview
+      ? Array.from({ length: circles.length }, (_, i) => i)
+      : queryIndices(world.grid.circles, 165)
+  ).sort((a, b) => circles[a].y - circles[b].y);
 
   for (const idx of cIdx) {
     const c = circles[idx];
@@ -4343,7 +7163,23 @@ export function drawMapAnimatedOverlay(
 // ---------- OFF-SCREEN CACHES (Memory-safe 512x512 LRU Chunked Rendering) ----------
 const chunkCache = new Map<string, HTMLCanvasElement>();
 const thumbMapCache = new Map<string, HTMLCanvasElement>();
-const MAX_CACHED_CHUNKS = 36;
+const MAX_CACHED_CHUNKS = 56;
+const MAX_THUMB_CACHE = 75;
+
+/** Prunes heavy world/chunk caches when switching stages so Map Studio stays low-memory */
+export function pruneMapCaches(keepMapId?: string) {
+  if (!keepMapId) {
+    worldDataCache.clear();
+    chunkCache.clear();
+    return;
+  }
+  for (const key of worldDataCache.keys()) {
+    if (key !== keepMapId) worldDataCache.delete(key);
+  }
+  for (const key of chunkCache.keys()) {
+    if (!key.startsWith(`${keepMapId}_`)) chunkCache.delete(key);
+  }
+}
 
 function getMapChunkCanvas(
   world: MapWorldData,
@@ -4525,6 +7361,184 @@ export function drawMapWaterAnimation(
   const strokeBoost = isWide ? 2.4 : 1;
 
   ctx.save();
+
+  // ---- 0. ANIMATED SEA / WIDE RIVER SHORELINE FOAM & OPEN WATER WAVELETS AROUND ISLANDS ----
+  if (
+    world.islands.length > 0 &&
+    (world.dividerKind === 'sea' || world.dividerKind === 'wide_river')
+  ) {
+    const isRiverMode = world.dividerKind === 'wide_river';
+    const segs = isWide ? 24 : 44;
+
+    // Breathing shoreline foam rings lapping gently around every visible island coast
+    for (const isl of world.islands) {
+      if (!intersectsRect(isl.x, isl.y, Math.max(isl.rx, isl.ry) + 70, rx0, ry0, rx1, ry1)) continue;
+      for (let r = 0; r < 2; r++) {
+        const swell =
+          12 +
+          r * 17 +
+          Math.sin(nowSec * (st.mode === 'lava' ? 1.2 : 2.1) + r * 2.2 + isl.seed) * 4.8;
+        ctx.strokeStyle = r === 0 ? st.foamColor : st.foamSoft;
+        ctx.lineWidth = (r === 0 ? 2.5 : 4.2) * strokeBoost;
+        ctx.beginPath();
+        appendWobblyIslandPath(ctx, isl, swell, 0, 0, segs);
+        ctx.stroke();
+      }
+    }
+
+    // Gentle surf foam & rushing whitewater boulder rapids around rocky sea stacks / river islets
+    for (const sk of world.islets) {
+      if (!intersectsRect(sk.x, sk.y, Math.max(sk.rx, sk.ry) + 85, rx0, ry0, rx1, ry1)) continue;
+      const swell = 8 + Math.sin(nowSec * (isRiverMode ? 3.2 : 2.3) + sk.seed) * 3.4;
+      ctx.strokeStyle = st.foamColor;
+      ctx.lineWidth = (isRiverMode ? 2.4 : 2.0) * strokeBoost;
+      ctx.beginPath();
+      appendWobblyIslandPath(ctx, sk, swell, 0, 0, isWide ? 14 : 22);
+      ctx.stroke();
+
+      if (isRiverMode && st.mode !== 'ice') {
+        const pulse = Math.sin(nowSec * 4.1 + sk.seed);
+        const bowR = Math.max(sk.rx, sk.ry) * 0.72;
+        ctx.save();
+        ctx.translate(sk.x, sk.y);
+        ctx.rotate(0.16);
+        // Upstream churning bow wave crashing onto boulder islet
+        ctx.strokeStyle = st.crestColor;
+        ctx.lineWidth = (2.8 + pulse * 0.5) * strokeBoost;
+        ctx.beginPath();
+        ctx.arc(-sk.rx * 0.42, 0, bowR * 0.65 + pulse * 2.5, Math.PI * 0.62, Math.PI * 1.38);
+        ctx.stroke();
+
+        // Trailing V-shaped whitewater rapid plumes behind river rock
+        for (let rp = 0; rp < 3; rp++) {
+          const ph = (nowSec * 1.05 + rp * 0.33 + sk.seed * 0.01) % 1;
+          const distX = sk.rx * 0.55 + ph * 96;
+          const spreadY = sk.ry * 0.45 + ph * 38;
+          ctx.globalAlpha = (1 - ph) * 0.62;
+          ctx.strokeStyle = st.foamColor;
+          ctx.lineWidth = (2.6 - ph * 1.1) * strokeBoost;
+          ctx.beginPath();
+          ctx.moveTo(distX - 18 * strokeBoost, -spreadY);
+          ctx.quadraticCurveTo(distX + 6 * strokeBoost, 0, distX - 18 * strokeBoost, spreadY);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
+
+    // Flowing open-water S-wave crests, rushing river currents & sunlit sparkles strictly OUTSIDE islands & islets
+    const cellStep = isWide ? (isRiverMode ? 360 : 420) : isRiverMode ? 155 : 190;
+    const minGx = Math.floor((rx0 - cellStep) / cellStep);
+    const maxGx = Math.ceil((rx1 + cellStep) / cellStep);
+    const minGy = Math.floor((ry0 - cellStep) / cellStep);
+    const maxGy = Math.ceil((ry1 + cellStep) / cellStep);
+
+    for (let gy = minGy; gy <= maxGy; gy++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const hVal = Math.abs(Math.sin(gx * 12.9898 + gy * 78.233 + map.seed * 0.17));
+        const laneSpeed = isRiverMode ? st.speed * (1.25 + (gy % 3) * 0.25) : 0;
+        const flowOffset = isRiverMode ? (nowSec * laneSpeed) % cellStep : 0;
+        const swellX = Math.sin(nowSec * 1.4 + gy * 1.7 + hVal * 6) * (isRiverMode ? 8 : 22);
+        const swellY = Math.cos(nowSec * (isRiverMode ? 1.8 : 1.1) + gx * 1.3 + hVal * 5) * (isRiverMode ? 6 : 10);
+        const wx = gx * cellStep + hVal * (cellStep * 0.72) + flowOffset + swellX;
+        const wy = gy * cellStep + ((hVal * 97) % 1) * (cellStep * 0.72) + swellY;
+
+        if (wx < rx0 - 60 || wx > rx1 + 60 || wy < ry0 - 60 || wy > ry1 + 60) continue;
+        if (pointInAnyIsland(wx, wy, world.islands, 38) || pointInAnyIsland(wx, wy, world.islets, 28)) continue;
+
+        const halfL = (isRiverMode ? 34 + (gx % 2) * 10 : 28) * strokeBoost;
+        const amp = (isRiverMode ? 5.2 + (gx % 2) * 2.2 : 4.8 + (gx % 2) * 2.4) * strokeBoost;
+        const shimmer = (isRiverMode ? 0.34 : 0.26) + 0.44 * (0.5 + 0.5 * Math.sin(nowSec * 2.4 + gx * 1.4 + gy * 2.1));
+
+        ctx.save();
+        ctx.translate(wx, wy);
+        if (isRiverMode) ctx.rotate(0.16);
+        ctx.globalAlpha = shimmer;
+        ctx.strokeStyle = (gx + gy) % 2 === 0 ? st.crestColor : st.ribbonA;
+        ctx.lineWidth = (isRiverMode ? 2.3 : 2.0) * strokeBoost;
+        ctx.beginPath();
+        ctx.moveTo(-halfL, amp * 0.45);
+        ctx.bezierCurveTo(-halfL * 0.35, -amp, halfL * 0.35, amp, halfL, -amp * 0.45);
+        ctx.stroke();
+
+        // Extra rushing secondary current line in wide_river mode
+        if (isRiverMode && (gx + gy) % 2 === 0 && st.mode !== 'ice') {
+          ctx.strokeStyle = st.foamSoft;
+          ctx.lineWidth = 1.6 * strokeBoost;
+          ctx.beginPath();
+          ctx.moveTo(-halfL * 0.7, -amp * 0.9);
+          ctx.quadraticCurveTo(0, -amp * 1.5, halfL * 0.7, -amp * 0.9);
+          ctx.stroke();
+        }
+
+        if ((gx + gy) % 3 === 0) {
+          ctx.fillStyle = st.glintColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.9 * strokeBoost, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Animated whitewater pier wakes around bridges crossing wide rivers
+    if (isRiverMode && st.mode !== 'ice') {
+      for (const br of world.bridges) {
+        if (!intersectsRect(br.x, br.y, Math.max(br.halfLen, br.halfWidth) + 120, rx0, ry0, rx1, ry1)) continue;
+        const L = br.halfLen * 2;
+        const W = br.halfWidth * 2;
+        const pierOffsets = L > 190 ? [-L * 0.25, L * 0.25] : [0];
+        ctx.save();
+        ctx.translate(br.x, br.y);
+        ctx.rotate(br.angle);
+        const pulse = Math.sin(nowSec * 3.8 + br.x * 0.01);
+        for (const px of pierOffsets) {
+          ctx.strokeStyle = st.foamColor;
+          ctx.lineWidth = (2.4 + pulse * 0.5) * strokeBoost;
+          ctx.beginPath();
+          ctx.arc(px, -(W / 2 + 10), 14 + pulse * 2, Math.PI + 0.35, -0.35);
+          ctx.stroke();
+
+          for (let w = 0; w < 2; w++) {
+            const ph = (nowSec * 0.95 + w * 0.5 + Math.abs(px) * 0.005) % 1;
+            const dist = W / 2 + 14 + ph * 56;
+            const spread = 12 + ph * 24;
+            ctx.globalAlpha = (1 - ph) * 0.52;
+            ctx.strokeStyle = st.foamColor;
+            ctx.lineWidth = (2.2 - ph * 1.0) * strokeBoost;
+            ctx.beginPath();
+            ctx.moveTo(px - spread, dist);
+            ctx.quadraticCurveTo(px, dist - 10, px + spread, dist);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+      }
+    }
+  } else if (world.islands.length > 0 && world.dividerKind === 'deep_canyon') {
+    // Subtle drifting canyon chasm mist & abyssal embers outside islands
+    const cellStep = isWide ? 480 : 240;
+    const minGx = Math.floor((rx0 - cellStep) / cellStep);
+    const maxGx = Math.ceil((rx1 + cellStep) / cellStep);
+    const minGy = Math.floor((ry0 - cellStep) / cellStep);
+    const maxGy = Math.ceil((ry1 + cellStep) / cellStep);
+    for (let gy = minGy; gy <= maxGy; gy++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const hVal = Math.abs(Math.sin(gx * 19.31 + gy * 47.17 + map.seed * 0.23));
+        const wx = gx * cellStep + hVal * cellStep * 0.78 + Math.sin(nowSec * 0.7 + gy) * 18;
+        const wy = gy * cellStep + ((hVal * 53) % 1) * cellStep * 0.78;
+        if (pointInAnyIsland(wx, wy, world.islands, 56)) continue;
+        ctx.fillStyle =
+          map.waterKind === 'lava' ? 'rgba(255, 160, 64, 0.35)' : 'rgba(210, 224, 245, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(wx, wy, 26 * strokeBoost, 9 * strokeBoost, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
 
   // ---- 1. ANIMATED RIVERS (smooth organic curves & flowing wavelets — NO straight lines!) ----
   const river = world.river;
@@ -4744,21 +7758,20 @@ export function drawMapWaterAnimation(
     }
   }
 
-  // ---- 2. ANIMATED LAKES ----
+  // ---- 2. ANIMATED LAKES (organic coves + shoreline foam) ----
   for (const lk of world.lakes) {
     const maxR = Math.max(lk.rx, lk.ry);
-    if (!intersectsRect(lk.x, lk.y, maxR + 30, rx0, ry0, rx1, ry1)) continue;
+    if (!intersectsRect(lk.x, lk.y, maxR + 36, rx0, ry0, rx1, ry1)) continue;
 
     ctx.save();
     ctx.translate(lk.x, lk.y);
     ctx.rotate(lk.rot);
 
-    // Clip all interior ripples & foam smoothly inside the lake shoreline
-    ctx.beginPath();
-    ctx.ellipse(0, 0, Math.max(8, lk.rx - 2), Math.max(8, lk.ry - 2), 0, 0, Math.PI * 2);
+    // Clip all interior ripples & foam strictly inside the organic cove shoreline
+    traceWobblyShape(ctx, 0, 0, Math.max(8, lk.rx - 2), Math.max(8, lk.ry - 2), lk.seed, 42, 0.11);
     ctx.clip();
 
-    // A. Breathing organic shoreline foam rings
+    // A. Breathing organic shoreline foam rings hugging the exact coves
     const foamRings = st.mode === 'ice' ? 1 : 2;
     for (let r = 0; r < foamRings; r++) {
       const shrink = 6 + r * 14 + Math.sin(nowSec * (st.mode === 'lava' ? 1.2 : 2.1) + r * 1.9 + lk.seed) * 4.5;
@@ -4767,13 +7780,15 @@ export function drawMapWaterAnimation(
       ctx.strokeStyle = r === 0 ? st.foamColor : st.foamSoft;
       ctx.lineWidth = (r === 0 ? 2.6 : 4.0) * strokeBoost;
       ctx.beginPath();
-      const segs = 36;
+      const segs = 42;
       for (let s = 0; s <= segs; s++) {
         const a = (s / segs) * Math.PI * 2;
+        const baseM = getWobblyRadiusMul(lk.seed, a, 0.11);
         const wob =
-          1 +
-          Math.sin(a * 7 + nowSec * 1.8 + lk.seed + r) * 0.022 +
-          Math.cos(a * 5 - nowSec * 1.3 + r) * 0.014;
+          baseM *
+          (1 +
+            Math.sin(a * 7 + nowSec * 1.8 + lk.seed + r) * 0.018 +
+            Math.cos(a * 5 - nowSec * 1.3 + r) * 0.012);
         const px = Math.cos(a) * rx * wob;
         const py = Math.sin(a) * ry * wob;
         if (s === 0) ctx.moveTo(px, py);
@@ -4865,6 +7880,239 @@ export function drawMapWaterAnimation(
     ctx.restore();
   }
 
+  // ---- 2b. ANIMATED SHALLOW PUDDLE SHIMMER & RAIN RIPPLES ----
+  if (st.mode !== 'ice') {
+    for (const pd of world.puddles) {
+      const maxR = Math.max(pd.rx, pd.ry);
+      if (!intersectsRect(pd.x, pd.y, maxR + 12, rx0, ry0, rx1, ry1)) continue;
+      ctx.save();
+      ctx.translate(pd.x, pd.y);
+      ctx.rotate(pd.rot);
+      traceWobblyShape(ctx, 0, 0, Math.max(4, pd.rx - 2), Math.max(4, pd.ry - 2), pd.seed, isWide ? 16 : 22, 0.2);
+      ctx.clip();
+
+      const phase = (nowSec * 0.42 + (pd.seed % 100) * 0.01) % 1;
+      const rad = (3 + phase * Math.min(pd.rx, pd.ry) * 0.68) * (isWide ? 1.35 : 1);
+      ctx.globalAlpha = Math.sin(phase * Math.PI) * (isWide ? 0.52 : 0.48);
+      ctx.strokeStyle = st.rippleColor;
+      ctx.lineWidth = (1.5 - phase * 0.6) * strokeBoost;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rad, rad * 0.66, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Delicate shoreline shimmer
+      ctx.globalAlpha = 0.28 + 0.18 * Math.sin(nowSec * 2.2 + pd.seed);
+      ctx.strokeStyle = st.foamColor;
+      ctx.lineWidth = 1.4 * strokeBoost;
+      traceWobblyShape(ctx, 0, 0, Math.max(4, pd.rx - 4), Math.max(4, pd.ry - 4), pd.seed, isWide ? 14 : 20, 0.2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+  }
+
+  // ---- 2c. ANIMATED RUSHING FOREST & MOUNTAIN STREAMS ----
+  if (world.streams.length > 0 && st.mode !== 'ice') {
+    const cPal = getCascadePalette(map);
+    for (const stream of world.streams) {
+      if (stream.pts.length < 2) continue;
+      const xs = stream.pts.map((p) => p.x);
+      const ys = stream.pts.map((p) => p.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      if (maxX + 60 < rx0 || minX - 60 > rx1 || maxY + 60 < ry0 || minY - 60 > ry1) continue;
+
+      const sSegs: {
+        x0: number; y0: number; x1: number; y1: number;
+        len: number; cum: number; tx: number; ty: number; nx: number; ny: number;
+      }[] = [];
+      let totalLen = 0;
+      for (let i = 0; i < stream.pts.length - 1; i++) {
+        const a = stream.pts[i];
+        const b = stream.pts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1) continue;
+        const tx = dx / len;
+        const ty = dy / len;
+        sSegs.push({ x0: a.x, y0: a.y, x1: b.x, y1: b.y, len, cum: totalLen, tx, ty, nx: -ty, ny: tx });
+        totalLen += len;
+      }
+      if (totalLen < 20) continue;
+
+      const flowSpeed = (cPal.isLava ? 34 : stream.isMountain ? 92 : 74);
+      const wSpacing = isWide ? 110 : 48;
+      const wCount = Math.ceil(totalLen / wSpacing);
+
+      for (let i = 0; i < wCount; i++) {
+        const speedMul = 0.85 + (i % 3) * 0.16;
+        const travel = (i * wSpacing + nowSec * flowSpeed * speedMul) % totalLen;
+        const sp = sampleRiverAtDist(sSegs, totalLen, travel);
+        if (!intersectsRect(sp.x, sp.y, stream.width + 45, rx0, ry0, rx1, ry1)) continue;
+
+        const laneOff = (((i * 0.6180339) % 1) - 0.5) * stream.width * 1.15;
+        const wx = sp.x + sp.nx * laneOff;
+        const wy = sp.y + sp.ny * laneOff;
+        const halfL = (12 + (i % 3) * 5) * strokeBoost;
+        const amp = (2.6 + (i % 2) * 1.4) * strokeBoost * (i % 2 === 0 ? 1 : -1);
+
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.rotate(Math.atan2(sp.ty, sp.tx));
+        ctx.globalAlpha = 0.42 + 0.42 * (0.5 + 0.5 * Math.sin(nowSec * 3.4 + i * 1.7));
+        ctx.strokeStyle = i % 2 === 0 ? cPal.crest : cPal.foamSoft;
+        ctx.lineWidth = (1.6 + (i % 2) * 0.5) * strokeBoost;
+        ctx.beginPath();
+        ctx.moveTo(-halfL, amp * 0.4);
+        ctx.bezierCurveTo(-halfL * 0.35, -amp, halfL * 0.35, amp, halfL, -amp * 0.4);
+        ctx.stroke();
+
+        // Frothy whitewater riffle crest bubbling along fast mountain bends
+        if (i % 3 === 0) {
+          ctx.fillStyle = cPal.glint;
+          ctx.beginPath();
+          ctx.arc(halfL * 0.2, 0, 1.5 * strokeBoost, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---- 2d. ANIMATED CASCADING WATERFALLS, FALLING FOAM STREAKS & PLUNGE MIST ----
+  if (world.waterfalls.length > 0) {
+    const cPal = getCascadePalette(map);
+    for (const wf of world.waterfalls) {
+      if (
+        !intersectsRect(
+          wf.x,
+          wf.y + wf.dropH * 0.3,
+          wf.width + wf.dropH + wf.feedLen + 50,
+          rx0,
+          ry0,
+          rx1,
+          ry1
+        )
+      ) {
+        continue;
+      }
+
+      const hw = wf.width * 0.5;
+      const drop = wf.dropH;
+      const fallSpeed = cPal.isLava ? 28 : cPal.isIce ? 20 : 88;
+
+      ctx.save();
+      ctx.translate(wf.x, wf.y);
+
+      // A. Feeder brook accelerating flow streaks entering crest
+      const fx = Math.sin(wf.feedAngle) * wf.feedLen;
+      const fy = -Math.cos(wf.feedAngle) * wf.feedLen;
+      for (let f = 0; f < 3; f++) {
+        const ph = (nowSec * (fallSpeed / 80) + f * 0.33 + wf.seed * 0.01) % 1;
+        const px = fx * (1 - ph) + (f - 1) * (hw * 0.34);
+        const py = fy * (1 - ph);
+        ctx.strokeStyle = cPal.crest;
+        ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.72;
+        ctx.lineWidth = 1.7 * strokeBoost;
+        ctx.beginPath();
+        ctx.moveTo(px - fx * 0.14, py - fy * 0.14);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // B. Translucent vertical cascading water curtain clipped cleanly to waterfall chute
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.94, 0);
+      ctx.quadraticCurveTo(0, -4, hw * 0.94, 0);
+      ctx.lineTo(hw * 1.12, drop);
+      ctx.quadraticCurveTo(0, drop + 7, -hw * 1.12, drop);
+      ctx.closePath();
+      ctx.clip();
+
+      const sheetGrad = ctx.createLinearGradient(0, -2, 0, drop + 4);
+      sheetGrad.addColorStop(0, cPal.bright);
+      sheetGrad.addColorStop(0.42, cPal.body);
+      sheetGrad.addColorStop(1, cPal.deep);
+      ctx.fillStyle = sheetGrad;
+      ctx.fillRect(-hw * 1.25, -6, wf.width * 1.25, drop + 18);
+
+      // Vertical falling whitewater foam ribbons tumbling non-stop downward
+      const streakCount = isWide ? 4 : 6;
+      for (let s = 0; s < streakCount; s++) {
+        const laneX = ((s / Math.max(1, streakCount - 1)) - 0.5) * wf.width * 0.86;
+        const wobX = Math.sin(nowSec * 3.4 + s * 1.9 + wf.seed) * 1.6;
+        const fallLen = 9 + (s % 3) * 4;
+        const ph = ((nowSec * (fallSpeed / Math.max(18, drop)) + s * 0.27 + (wf.seed % 19) * 0.05) % 1);
+        const yTop = ph * (drop + fallLen) - fallLen;
+
+        ctx.strokeStyle = s % 2 === 0 ? cPal.foam : cPal.crest;
+        ctx.globalAlpha = 0.55 + 0.35 * Math.sin(ph * Math.PI);
+        ctx.lineWidth = (2.1 + (s % 2) * 0.9) * strokeBoost;
+        ctx.beginPath();
+        ctx.moveTo(laneX + wobX, yTop);
+        ctx.lineTo(laneX * 1.12 + wobX, yTop + fallLen);
+        ctx.stroke();
+
+        // Falling mist droplet glint
+        if (!isWide && s % 2 === 1) {
+          const dy = ((ph + 0.5) % 1) * drop;
+          ctx.fillStyle = cPal.glint;
+          ctx.beginPath();
+          ctx.arc(laneX * 1.06 - wobX, dy, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      // C. Pulsing curved foamy crest roll arching over the cliff/terrace lip
+      const crestPulse = Math.sin(nowSec * 5.2 + wf.seed) * 1.4;
+      ctx.strokeStyle = cPal.foam;
+      ctx.lineWidth = (3.4 + crestPulse * 0.3) * strokeBoost;
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.94, 0);
+      ctx.quadraticCurveTo(0, -4.5 + crestPulse * 0.5, hw * 0.94, 0);
+      ctx.stroke();
+
+      // D. Churning plunge pool foam rings & rising spray mist clouds at drop base
+      if (!cPal.isIce) {
+        const mistPulse = 0.5 + 0.5 * Math.sin(nowSec * 3.1 + wf.seed);
+        ctx.fillStyle = cPal.mist;
+        ctx.beginPath();
+        ctx.ellipse(0, drop + 4, hw * (1.25 + mistPulse * 0.25), hw * (0.48 + mistPulse * 0.12), 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let r = 0; r < 2; r++) {
+          const rPh = (nowSec * 0.95 + r * 0.5 + wf.seed * 0.01) % 1;
+          ctx.globalAlpha = Math.sin(rPh * Math.PI) * 0.78;
+          ctx.strokeStyle = cPal.foam;
+          ctx.lineWidth = (2.4 - rPh * 0.9) * strokeBoost;
+          ctx.beginPath();
+          ctx.ellipse(
+            0,
+            drop + 4,
+            hw * (0.65 + rPh * 0.9),
+            hw * (0.24 + rPh * 0.32),
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+  }
+
   ctx.restore();
 
   // ---- 3. REDRAW VISIBLE BRIDGES ON TOP SO WATER FLOWS UNDERNEATH ----
@@ -4910,7 +8158,11 @@ export function getCachedMapThumbnail(
 ): HTMLCanvasElement {
   const key = `${map.id}_${tw}x${th}`;
   const hit = thumbMapCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    thumbMapCache.delete(key);
+    thumbMapCache.set(key, hit);
+    return hit;
+  }
 
   const world = getMapWorldData(map);
   const off = document.createElement('canvas');
@@ -4921,7 +8173,7 @@ export function getCachedMapThumbnail(
     ctx.scale(tw / WORLD_W, th / WORLD_H);
     renderArenaMapStatic(ctx, world, true);
   }
-  if (thumbMapCache.size >= 40) {
+  if (thumbMapCache.size >= MAX_THUMB_CACHE) {
     const first = thumbMapCache.keys().next().value;
     if (first) thumbMapCache.delete(first);
   }

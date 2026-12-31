@@ -13,7 +13,7 @@ const NAV_TABS: { id: StudioTab; label: string }[] = [
   { id: 'inventory', label: 'اینونتوری' },
   { id: 'enemies', label: 'دشمنان (۵۰)' },
   { id: 'bosses', label: 'باس اژدها (۵۰)' },
-  { id: 'maps', label: 'زمین بازی (۱۵۰)' },
+  { id: 'maps', label: 'زمین بازی (۲۲۵)' },
   { id: 'arena', label: 'تست زنده' },
   { id: 'sheets', label: 'شیت انیمیشن' },
   { id: 'export', label: 'خروجی بازی' },

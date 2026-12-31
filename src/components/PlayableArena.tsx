@@ -18,7 +18,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { ARENA_MAPS_DATA, MAP_BIOMES } from '../data/arenaMaps';
+import { ARENA_MAPS_DATA, MAP_STAGES } from '../data/arenaMaps';
 import { DRAGON_BOSSES_DATA, DRAGON_CLANS } from '../data/dragonBosses';
 import { ENEMIES_DATA, ENEMY_CATEGORIES } from '../data/enemies';
 import { getAggregatedEquipmentBonuses } from '../data/equipment';
@@ -475,14 +475,16 @@ export function PlayableArena({
     }
   }, [spawnEnemyDef, onClearSpawnDef]);
 
-  // Keep player, targets, hazards, and active enemies safely outside obstacles whenever the map changes
+  // Keep player, targets, hazards, and active enemies safely outside obstacles & on walkable islands whenever the map changes
   const relocateEntitiesSafely = (map: ArenaMapDefinition, resetToCenter = false) => {
     const s = simRef.current;
     const world = getMapWorldData(map);
+    const baseCx = world.spawnCenter.x;
+    const baseCy = world.spawnCenter.y;
     const pSafe = findSafeWorldPoint(
       world,
-      resetToCenter ? WORLD_W / 2 : s.px,
-      resetToCenter ? WORLD_H / 2 : s.py,
+      resetToCenter ? baseCx : s.px,
+      resetToCenter ? baseCy : s.py,
       18
     );
     s.px = pSafe.x;
@@ -500,7 +502,7 @@ export function PlayableArena({
     ];
     s.targets.forEach((t, idx) => {
       const [ox, oy] = targetOffsets[idx] ?? [0, 0];
-      const safe = findSafeWorldPoint(world, WORLD_W / 2 + ox, WORLD_H / 2 + oy, 22);
+      const safe = findSafeWorldPoint(world, baseCx + ox, baseCy + oy, 22);
       t.x = safe.x;
       t.y = safe.y;
     });
@@ -511,7 +513,7 @@ export function PlayableArena({
     ];
     s.hazards.forEach((h, idx) => {
       const [ox, oy] = hazardOffsets[idx] ?? [0, 0];
-      const safe = findSafeWorldPoint(world, WORLD_W / 2 + ox, WORLD_H / 2 + oy, h.r + 4);
+      const safe = findSafeWorldPoint(world, baseCx + ox, baseCy + oy, h.r + 4);
       h.x = safe.x;
       h.y = safe.y;
     });
@@ -2402,12 +2404,12 @@ export function PlayableArena({
         </div>
       </div>
 
-      {/* Map Picker Toolbar (150 Fantasy Maps) */}
+      {/* Map Picker Toolbar (15 Stages · 225 Island Maps) */}
       <div className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="font-bold text-[#181C26] flex items-center gap-1.5 whitespace-nowrap">
             <MapIcon className="w-4 h-4 text-[#E85D2A]" />
-            <span>زمین بازی (۱۵۰ نقشه):</span>
+            <span>زمین بازی (۱۵ استیج · ۲۲۵ نقشه):</span>
           </span>
           <select
             value={currentMap.id}
@@ -2415,13 +2417,13 @@ export function PlayableArena({
               const found = ARENA_MAPS_DATA.find((m) => m.id === e.target.value);
               if (found) handleChooseMap(found);
             }}
-            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[290px] truncate"
+            className="bg-[#F4F6F9] border border-[#DDE2EA] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#181C26] focus:outline-none focus:border-[#E85D2A] max-w-[310px] truncate"
           >
-            {MAP_BIOMES.map((biome) => (
-              <optgroup key={biome.id} label={biome.labelFa}>
-                {ARENA_MAPS_DATA.filter((m) => m.biome === biome.id).map((m) => (
+            {MAP_STAGES.map((st) => (
+              <optgroup key={st.id} label={st.labelFa}>
+                {ARENA_MAPS_DATA.filter((m) => m.stage === st.stage).map((m) => (
                   <option key={m.id} value={m.id}>
-                    #{m.index} {m.nameFa} — {m.layoutFa}
+                    #{m.stage}-{m.stageMapIndex} {m.nameFa} · {m.climateFa} ({m.dividerFa})
                   </option>
                 ))}
               </optgroup>
