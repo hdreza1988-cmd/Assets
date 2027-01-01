@@ -480,11 +480,10 @@ export function StageLevelsPanel({
                       ? theme.completedAccent
                       : theme.currentAccent;
 
-                const translateX = offset * 158 + levelSwipe.dragX;
-                const translateZ = -absOff * 95;
+                const translateX = offset * 156 + levelSwipe.dragX;
                 const rotateY = -offset * 22;
-                const scale = absOff === 0 ? 1.02 : absOff === 1 ? 0.82 : 0.65;
-                const opacity = absOff === 0 ? 1 : absOff === 1 ? 0.76 : 0.38;
+                const scale = absOff === 0 ? 1.02 : absOff === 1 ? 0.8 : 0.62;
+                const opacity = absOff === 0 ? 1 : absOff === 1 ? 0.78 : 0.42;
                 const zIndex = 30 - absOff * 10;
 
                 return (
@@ -510,7 +509,7 @@ export function StageLevelsPanel({
                         : 'transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
                     }`}
                     style={{
-                      transform: `translateX(${translateX}px) translateZ(${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
+                      transform: `perspective(1100px) translateX(${translateX}px) rotateY(${rotateY}deg) scale(${scale})`,
                       opacity,
                       zIndex,
                     }}
@@ -548,6 +547,7 @@ export function StageLevelsPanel({
                             <button
                               key={n}
                               type="button"
+                              data-no-swipe="true"
                               aria-label={`${n} ستاره`}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -571,6 +571,7 @@ export function StageLevelsPanel({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            data-no-swipe="true"
                             title={isLocked ? 'باز کردن مرحله' : 'قفل کردن مرحله'}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -583,6 +584,7 @@ export function StageLevelsPanel({
                           {onPlayMap && !isLocked && (
                             <button
                               type="button"
+                              data-no-swipe="true"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 onPlayMap(map);
@@ -715,6 +717,7 @@ export function StageLevelsPanel({
                         <button
                           key={n}
                           type="button"
+                          data-no-swipe="true"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleStars(map, n);
@@ -736,6 +739,7 @@ export function StageLevelsPanel({
                     {onPlayMap && !isLocked && (
                       <button
                         type="button"
+                        data-no-swipe="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           onPlayMap(map);

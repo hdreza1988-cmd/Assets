@@ -77,7 +77,6 @@ interface StagePortalCardProps {
   isSelected?: boolean;
   theme: StageThemeConfig;
   size?: number;
-  animPhase?: number;
   onClick?: () => void;
 }
 
@@ -91,7 +90,6 @@ export function StagePortalCard({
   isSelected = false,
   theme,
   size = 108,
-  animPhase = 0,
   onClick,
 }: StagePortalCardProps) {
   const art = getStageArt(stageNumber);
@@ -131,8 +129,6 @@ export function StagePortalCard({
           ? 'rounded-[28%]'
           : '';
 
-  const ringRotateDeg = Math.round((animPhase * 34) % 360);
-
   return (
     <button
       type="button"
@@ -161,9 +157,9 @@ export function StagePortalCard({
       >
         {frameStyle === 'orb_portal' && !isLocked && (isCurrent || isBoss) && (
           <div
-            className="pointer-events-none absolute -inset-1.5 rounded-full opacity-90"
+            className="stage-ring-spin pointer-events-none absolute -inset-1.5 rounded-full opacity-90"
             style={{
-              background: `conic-gradient(from ${ringRotateDeg}deg, ${accent}, #FFFFFF, transparent 42%, ${
+              background: `conic-gradient(from 0deg, ${accent}, #FFFFFF, transparent 42%, ${
                 isBoss ? '#FFE600' : theme.bossAccent
               }, transparent 85%, ${accent})`,
               maskImage: 'radial-gradient(circle, transparent 62%, black 65%)',
@@ -242,11 +238,10 @@ export function StagePortalCard({
             {/* Animated diagonal glass sheen sweep */}
             {!isLocked && (
               <div
-                className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 skew-x-[-20deg] opacity-35"
+                className="stage-sheen-sweep pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 opacity-35"
                 style={{
                   background:
                     'linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent)',
-                  transform: `translateX(${((animPhase * 65) % 420) - 60}%) skewX(-20deg)`,
                 }}
               />
             )}

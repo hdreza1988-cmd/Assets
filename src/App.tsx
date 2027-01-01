@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BossStudioView } from './components/BossStudioView';
 import { CustomizerPanel } from './components/CustomizerPanel';
 import { EnemyStudioView } from './components/EnemyStudioView';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExportView } from './components/ExportView';
 import { InventoryView } from './components/InventoryView';
 import { MapStudioView } from './components/MapStudioView';
@@ -133,6 +134,7 @@ export default function App() {
   const [activeDir, setActiveDir] = useState<number>(2); // SE in 16-dir mode
   const [surfaceBg, setSurfaceBg] = useState<SurfaceBg>('checker');
   const [exporting, setExporting] = useState(false);
+  const [quickExportError, setQuickExportError] = useState<string | null>(null);
   const [arenaSpawnEnemy, setArenaSpawnEnemy] = useState<EnemyDefinition | null>(null);
   const [selectedArenaMap, setSelectedArenaMap] = useState<ArenaMapDefinition>(ARENA_MAPS_DATA[0]);
 
@@ -261,8 +263,13 @@ export default function App() {
 
   const handleQuickExportZip = async () => {
     try {
+      setQuickExportError(null);
       setExporting(true);
       await downloadCompleteZipBundle(config, cellSize, { dirMode });
+    } catch (err) {
+      setQuickExportError(
+        err instanceof Error ? err.message : 'خطا در ساخت فایل خروجی ZIP رخ داد.'
+      );
     } finally {
       setExporting(false);
     }
@@ -300,8 +307,23 @@ export default function App() {
         })}
       </nav>
 
+      {/* Optional Quick Export Error Banner */}
+      {quickExportError && (
+        <div className="px-4 py-2 bg-[#FEF2F2] border-b border-[#FECACA] text-[#B91C1C] text-xs font-semibold flex items-center justify-between gap-2">
+          <span>خطا در خروجی سریع: {quickExportError}</span>
+          <button
+            type="button"
+            onClick={() => setQuickExportError(null)}
+            className="px-2 py-0.5 rounded bg-white/80 hover:bg-white text-[11px] font-bold border border-[#FCA5A5]"
+          >
+            بستن
+          </button>
+        </div>
+      )}
+
       {/* Main Studio Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0">
+        <ErrorBoundary resetKey={activeTab}>
         {activeTab !== 'enemies' &&
           activeTab !== 'bosses' &&
           activeTab !== 'maps' &&
@@ -395,6 +417,7 @@ export default function App() {
             activeMap={selectedArenaMap}
           />
         )}
+        </ErrorBoundary>
       </main>
     </div>
   );

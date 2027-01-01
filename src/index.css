@@ -136,7 +136,11 @@
   .stage-node-pop,
   .cyber-spatial-grid,
   .cyber-holo-scanline-beam,
-  .cyber-neon-pulse {
+  .cyber-neon-pulse,
+  .stage-ring-spin,
+  .stage-sheen-sweep,
+  .stage-glow-float,
+  .stage-path-flow {
     animation: none !important;
   }
 }
@@ -177,6 +181,42 @@
   }
 }
 
+@keyframes stageRingSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes stageSheenSweep {
+  0% {
+    transform: translateX(-110%) skewX(-20deg);
+  }
+  45%, 100% {
+    transform: translateX(380%) skewX(-20deg);
+  }
+}
+
+@keyframes stageGlowFloat {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(14px, -8px, 0);
+  }
+}
+
+@keyframes stagePathFlow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
 .cyber-spatial-floor {
   perspective: 520px;
   overflow: hidden;
@@ -214,9 +254,36 @@
   animation: cyberNeonPulse 2.4s ease-in-out infinite;
 }
 
-.cyber-stage-coverflow {
-  perspective: 1200px;
-  transform-style: preserve-3d;
+.stage-ring-spin {
+  animation: stageRingSpin 9s linear infinite;
+  will-change: transform;
 }
 
+.stage-sheen-sweep {
+  animation: stageSheenSweep 5.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.stage-glow-float {
+  animation: stageGlowFloat 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.stage-path-flow {
+  animation: stagePathFlow 1.6s linear infinite;
+}
+
+.stage-anim-paused .cyber-spatial-grid,
+.stage-anim-paused .cyber-holo-scanline-beam,
+.stage-anim-paused .cyber-neon-pulse,
+.stage-anim-paused .stage-ring-spin,
+.stage-anim-paused .stage-sheen-sweep,
+.stage-anim-paused .stage-glow-float,
+.stage-anim-paused .stage-path-flow {
+  animation-play-state: paused !important;
+}
+
+.cyber-stage-coverflow {
+  perspective: 1200px;
+}
 

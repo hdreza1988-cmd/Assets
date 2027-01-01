@@ -1882,7 +1882,7 @@ export async function downloadStageUiZipBundle(
   const extTarget = getFormatExt(format);
   let actualExt: 'webp' | 'png' = extTarget;
 
-  const allKinds: StageAssetKind[] = [
+  const defaultKinds: StageAssetKind[] = [
     'stage_unlocked',
     'stage_current',
     'stage_current_ring_anim',
@@ -1896,18 +1896,23 @@ export async function downloadStageUiZipBundle(
     'path_dot_locked',
   ];
 
-  const kindsToExport = filter ? filter.textureKinds : allKinds;
-  const exportStageNums = filter
-    ? Array.from(new Set(filter.selectedStages))
-        .filter((n) => n >= 1 && n <= 15)
-        .sort((a, b) => a - b)
-    : Array.from({ length: selection.stageCount }, (_, i) => i + 1);
+  const kindsToExport = filter ? filter.textureKinds : defaultKinds;
+  const includeAnimSheet = filter ? filter.includeAnimSheet : true;
+  const includeStageArt = filter ? filter.includeStageArt : true;
+  const includeDataJson = filter ? filter.includeDataJson : true;
+  const includeGdScript = filter ? filter.includeGdScript : true;
+  const includeShader = filter ? filter.includeShader : true;
+  const includeReadme = filter ? filter.includeReadme : true;
+
+  const exportStageNums =
+    filter && filter.selectedStages.length > 0
+      ? [...new Set(filter.selectedStages)]
+          .filter((n) => n >= 1 && n <= 15)
+          .sort((a, b) => a - b)
+      : MAP_STAGES.slice(0, selection.stageCount).map((m) => m.stage);
 
   const fileEntries: { id: string; file: string; bytes: number }[] = [];
-  let totalBytes = 0;
-  let extraFileCount = 0;
 
-  // 1) Selected UI textures
   if (kindsToExport.length > 0) {
     const texturesFolder = zip.folder('textures')!;
     for (const kind of kindsToExport) {
@@ -1919,12 +1924,10 @@ export async function downloadStageUiZipBundle(
         compression: ext === 'webp' ? 'STORE' : 'DEFLATE',
       });
       fileEntries.push({ id: kind, file: `textures/${filename}`, bytes: blob.size });
-      totalBytes += blob.size;
     }
   }
 
-  // 2) Animated 8-frame spritesheet (optional)
-  if (filter ? filter.includeAnimSheet : true) {
+  if (includeAnimSheet) {
     const sheetsFolder = zip.folder('anim_sheets')!;
     const sheetFrameSize = Math.min(256, size);
     const sheetCanvas = renderStageAnimatedStripCanvas(selection, sheetFrameSize, 8);
@@ -1939,17 +1942,13 @@ export async function downloadStageUiZipBundle(
       file: `anim_sheets/${sheetName}`,
       bytes: sheetEncoded.blob.size,
     });
-    totalBytes += sheetEncoded.blob.size;
   }
 
-  // 3) Stage island artwork (strictly filtered to art used by selectedStages)
-  if ((filter ? filter.includeStageArt : true) && exportStageNums.length > 0) {
+  if (includeStageArt) {
     const artFolder = zip.folder('stage_art')!;
     const artExportSize = Math.max(512, size);
-    const neededArtKeys = new Set(exportStageNums.map((num) => getStageArtKey(num)));
-    const artsToExport = STAGE_ART_LIST.filter((art) => neededArtKeys.has(art.key));
-
-    for (const art of artsToExport) {
+    const neededArtKeys = new Set(exportStageNums.map((s) => getStageArtKey(s)));
+    for (const art of STAGE_ART_LIST.filter((item) => neededArtKeys.has(item.key))) {
       try {
         const artCanvas = await renderCroppedStageArtCanvas(art.url, artExportSize, false);
         const artEncoded = await canvasToEncodedBlob(artCanvas, format, quality);
@@ -1963,57 +1962,55 @@ export async function downloadStageUiZipBundle(
           file: `stage_art/${artFilename}`,
           bytes: artEncoded.blob.size,
         });
-        totalBytes += artEncoded.blob.size;
       } catch {
         // skip if an image fails to load
       }
     }
   }
 
-  // 4) stages_data.json (strictly for selectedStages)
-  if (filter ? filter.includeDataJson : true) {
-    const stagesSlice = MAP_STAGES.filter((m) => exportStageNums.includes(m.stage)).map(
-      (m, idx) => {
-        const artKey = getStageArtKey(m.stage);
-        const levels = ARENA_MAPS_DATA.filter((mp) => mp.stage === m.stage).map((mp) => ({
-          id: mp.id,
-          level: mp.stageMapIndex,
-          globalIndex: mp.index,
-          nameFa: mp.nameFa,
-          biome: mp.biome,
-          layout: mp.layout,
-          divider: mp.dividerKind,
-          isBoss: mp.stageMapIndex % 5 === 0,
-        }));
-        return {
-          stage: m.stage,
-          id: m.id,
-          titleFa: m.labelFa,
-          shortTitleFa: m.shortLabelFa,
-          biome: m.biome,
-          color: m.color,
-          isBoss: m.stage % 5 === 0,
-          artTexture: `res://assets/ui/stages/stage_art/${artKey}.${actualExt}`,
-          pathPoint: {
-            x: Math.round(180 + Math.sin(idx * 0.95) * 140),
-            y: Math.round(100 + idx * 118),
-          },
-          levels,
-        };
-      }
-    );
+  let extraFilesCount = 0;
+
+  if (includeDataJson) {
+    const stagesSlice = MAP_STAGES.filter((m) => exportStageNums.includes(m.stage)).map((m, idx) => {
+      const artKey = getStageArtKey(m.stage);
+      const levels = ARENA_MAPS_DATA.filter((mp) => mp.stage === m.stage).map((mp) => ({
+        id: mp.id,
+        level: mp.stageMapIndex,
+        globalIndex: mp.index,
+        nameFa: mp.nameFa,
+        biome: mp.biome,
+        layout: mp.layout,
+        divider: mp.dividerKind,
+        isBoss: mp.stageMapIndex % 5 === 0,
+      }));
+      return {
+        stage: m.stage,
+        id: m.id,
+        titleFa: m.labelFa,
+        shortTitleFa: m.shortLabelFa,
+        biome: m.biome,
+        color: m.color,
+        isBoss: m.stage % 5 === 0,
+        artTexture: `res://assets/ui/stages/stage_art/${artKey}.${actualExt}`,
+        pathPoint: {
+          x: Math.round(180 + Math.sin(idx * 0.95) * 140),
+          y: Math.round(100 + idx * 118),
+        },
+        levels,
+      };
+    });
 
     const stagesJson = {
       engine: 'Godot 4',
-      type: 'stage_select_ui_selective',
-      frameStyle: filter?.frameStyle ?? selection.nodeStyle,
+      type: 'stage_select_ui_illustrated',
+      frameStyle: filter?.frameStyle ?? 'orb_portal',
       nodeStyle: selection.nodeStyle,
       layoutMode: selection.layoutMode,
       pathStyle: selection.pathStyle,
+      exportedStages: exportStageNums,
       resolution: size,
       format: actualExt,
       outlineScale: FIXED_STAGE_OUTLINE_SCALE,
-      selectedStages: exportStageNums,
       theme: {
         ...selection.theme,
         outlineScale: FIXED_STAGE_OUTLINE_SCALE,
@@ -2023,44 +2020,33 @@ export async function downloadStageUiZipBundle(
     };
 
     zip.file('stages_data.json', JSON.stringify(stagesJson, null, 2));
-    extraFileCount++;
+    extraFilesCount += 1;
   }
 
-  // 5) Godot script & shader
-  if (filter ? filter.includeGdScript : true) {
-    const scriptSelection: StageDisplaySelection = {
-      ...selection,
-      stageCount: exportStageNums.length > 0 ? exportStageNums.length : selection.stageCount,
-    };
-    zip.file('stage_map_ui.gd', buildGodotStageMapScript(scriptSelection, actualExt, size));
-    extraFileCount++;
+  if (includeGdScript) {
+    zip.file('stage_map_ui.gd', buildGodotStageMapScript(selection, actualExt, size));
+    extraFilesCount += 1;
   }
-
-  if (filter ? filter.includeShader : true) {
+  if (includeShader) {
     zip.file('stage_glass_neon.gdshader', buildGodotStageNeonShader(selection));
-    extraFileCount++;
+    extraFilesCount += 1;
   }
-
-  if (filter ? filter.includeReadme : true) {
-    const readmeSelection: StageDisplaySelection = {
-      ...selection,
-      stageCount: exportStageNums.length > 0 ? exportStageNums.length : selection.stageCount,
-    };
-    zip.file('README_GODOT.txt', buildStageMapReadme(readmeSelection, actualExt, size));
-    extraFileCount++;
+  if (includeReadme) {
+    zip.file('README_GODOT.txt', buildStageMapReadme(selection, actualExt, size));
+    extraFilesCount += 1;
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   const zipName =
     exportStageNums.length === 1
       ? `godot_stage_${exportStageNums[0]}_${size}px.zip`
-      : exportStageNums.length > 0 && exportStageNums.length < selection.stageCount
+      : filter && exportStageNums.length < selection.stageCount
         ? `godot_stages_selected_${exportStageNums.length}x_${size}px.zip`
-        : `godot_stages_${selection.nodeStyle}_${size}px.zip`;
+        : `godot_stages_illustrated_${selection.nodeStyle}_${size}px.zip`;
   triggerBlobDownload(zipBlob, zipName);
 
   return {
-    totalFiles: fileEntries.length + extraFileCount,
+    totalFiles: fileEntries.length + extraFilesCount,
     totalBytes: zipBlob.size,
     ext: actualExt,
   };

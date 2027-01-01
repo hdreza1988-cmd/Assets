@@ -57,6 +57,7 @@ import { useSwipeGesture } from '../hooks/useSwipeGesture';
 const STAGE_UI_STORAGE_KEY = 'topdown_stage_display_v3';
 
 type PreviewBg = 'dark' | 'grass' | 'checker' | 'light';
+type StageExportScope = 'current' | 'custom' | 'all';
 
 const BG_CLASSES: Record<PreviewBg, string> = {
   grass: 'bg-[radial-gradient(circle_at_28%_22%,#3E9170_0%,#215950_52%,#14353C_100%)]',
@@ -66,28 +67,19 @@ const BG_CLASSES: Record<PreviewBg, string> = {
   light: 'bg-[#EEF2F7]',
 };
 
-const ASSET_DOWNLOAD_LIST: { kind: StageAssetKind; label: string; group: 'frame' | 'icon' }[] = [
-  { kind: 'stage_unlocked', label: 'قاب باز', group: 'frame' },
-  { kind: 'stage_current', label: 'قاب فعال', group: 'frame' },
-  { kind: 'stage_current_ring_anim', label: 'حلقه چرخان', group: 'frame' },
-  { kind: 'stage_completed', label: 'قاب تکمیل', group: 'frame' },
-  { kind: 'stage_locked', label: 'قاب قفل', group: 'frame' },
-  { kind: 'stage_boss', label: 'قاب باس', group: 'frame' },
-  { kind: 'star_filled', label: 'ستاره پر', group: 'icon' },
-  { kind: 'star_empty', label: 'ستاره خالی', group: 'icon' },
-  { kind: 'lock_icon', label: 'آیکون قفل', group: 'icon' },
-  { kind: 'path_dot_active', label: 'نقطه فعال', group: 'icon' },
-  { kind: 'path_dot_locked', label: 'نقطه قفل', group: 'icon' },
+const ASSET_DOWNLOAD_LIST: { kind: StageAssetKind; label: string }[] = [
+  { kind: 'stage_unlocked', label: 'قاب باز' },
+  { kind: 'stage_current', label: 'قاب فعال' },
+  { kind: 'stage_current_ring_anim', label: 'حلقه چرخان فعال' },
+  { kind: 'stage_completed', label: 'قاب تکمیل‌شده' },
+  { kind: 'stage_locked', label: 'قاب قفل‌شده' },
+  { kind: 'stage_boss', label: 'قاب باس' },
+  { kind: 'star_filled', label: 'ستاره پر' },
+  { kind: 'star_empty', label: 'ستاره خالی' },
+  { kind: 'lock_icon', label: 'آیکون قفل' },
+  { kind: 'path_dot_active', label: 'نقطه مسیر فعال' },
+  { kind: 'path_dot_locked', label: 'نقطه مسیر قفل' },
 ];
-
-const FRAME_TO_NODE_STYLE: Record<IllustratedStageFrameId, StageNodeStyleId> = {
-  orb_portal: 'cyber_glass_orb',
-  poster_card: 'slate_card',
-  royal_shield: 'crystal_shield',
-  hex_portal: 'hex_citadel',
-  diamond_relic: 'portal_rune',
-  floating_medallion: 'floating_island',
-};
 
 const LAYOUT_OPTIONS: { id: StageLayoutMode; label: string }[] = [
   { id: 'slider_3d', label: 'اسلایدر سه‌بعدی' },
@@ -102,6 +94,21 @@ const PATH_STYLE_OPTIONS: { id: StagePathStyle; label: string }[] = [
   { id: 'stone_bridge', label: 'سنگفرش' },
 ];
 
+const FRAME_TO_NODE_STYLE: Record<IllustratedStageFrameId, StageNodeStyleId> = {
+  orb_portal: 'cyber_glass_orb',
+  poster_card: 'slate_card',
+  royal_shield: 'crystal_shield',
+  hex_portal: 'hex_citadel',
+  diamond_relic: 'portal_rune',
+  floating_medallion: 'floating_island',
+};
+
+const VALID_FRAME_STYLES = new Set<IllustratedStageFrameId>(
+  ILLUSTRATED_STAGE_FRAMES.map((f) => f.id)
+);
+const VALID_LAYOUTS = new Set<StageLayoutMode>(LAYOUT_OPTIONS.map((o) => o.id));
+const VALID_PATH_STYLES = new Set<StagePathStyle>(PATH_STYLE_OPTIONS.map((o) => o.id));
+
 interface SavedStageState {
   frameStyle: IllustratedStageFrameId;
   selection: StageDisplaySelection;
@@ -113,12 +120,30 @@ function loadSavedState(): SavedStageState {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SavedStageState>;
       if (parsed.selection?.theme) {
+        const frameStyle =
+          parsed.frameStyle && VALID_FRAME_STYLES.has(parsed.frameStyle)
+            ? parsed.frameStyle
+            : 'orb_portal';
+        const layoutMode =
+          parsed.selection.layoutMode && VALID_LAYOUTS.has(parsed.selection.layoutMode)
+            ? parsed.selection.layoutMode
+            : DEFAULT_STAGE_SELECTION.layoutMode;
+        const pathStyle =
+          parsed.selection.pathStyle && VALID_PATH_STYLES.has(parsed.selection.pathStyle)
+            ? parsed.selection.pathStyle
+            : DEFAULT_STAGE_SELECTION.pathStyle;
+        const rawCount = Number(parsed.selection.stageCount);
+        const stageCount = Number.isFinite(rawCount)
+          ? Math.min(15, Math.max(5, Math.round(rawCount)))
+          : DEFAULT_STAGE_SELECTION.stageCount;
         return {
-          frameStyle: parsed.frameStyle ?? 'orb_portal',
+          frameStyle,
           selection: {
             ...DEFAULT_STAGE_SELECTION,
             ...parsed.selection,
-            stageCount: Math.min(15, Math.max(5, parsed.selection.stageCount ?? 15)),
+            layoutMode,
+            pathStyle,
+            stageCount,
             theme: {
               ...DEFAULT_STAGE_THEME,
               ...parsed.selection.theme,
@@ -163,7 +188,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
   const [previewBg, setPreviewBg] = useState<PreviewBg>('dark');
   const [animEnabled, setAnimEnabled] = useState(true);
   const [autoSlide, setAutoSlide] = useState(false);
-  const [animPhase, setAnimPhase] = useState(0);
 
   // Interactive preview progress state
   const [unlockedStage, setUnlockedStage] = useState(8);
@@ -177,30 +201,23 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
   });
   const [selectedStageNum, setSelectedStageNum] = useState(6);
 
-  // Selective export state (exports only selected stages & checked components)
+  // Export state & selective scope
   const [exportSize, setExportSize] = useState<256 | 512>(512);
   const [exportFormat, setExportFormat] = useState<ExportImageFormat>('webp');
   const [exportQuality, setExportQuality] = useState(0.92);
-  const [exportScope, setExportScope] = useState<'current' | 'custom' | 'all'>('current');
-  const [customExportStages, setCustomExportStages] = useState<number[]>([6]);
-  const [selectedExportTextures, setSelectedExportTextures] = useState<StageAssetKind[]>([
-    'stage_unlocked',
-    'stage_current',
-    'stage_completed',
-    'stage_locked',
-    'stage_boss',
-    'star_filled',
-    'star_empty',
-    'lock_icon',
-  ]);
+  const [exportScope, setExportScope] = useState<StageExportScope>('current');
+  const [customExportStages, setCustomExportStages] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [selectedExportTextures, setSelectedExportTextures] = useState<StageAssetKind[]>(() =>
+    ASSET_DOWNLOAD_LIST.map((item) => item.kind)
+  );
   const [includeStageArt, setIncludeStageArt] = useState(true);
-  const [includeAnimSheet, setIncludeAnimSheet] = useState(false);
+  const [includeAnimSheet, setIncludeAnimSheet] = useState(true);
   const [includeDataJson, setIncludeDataJson] = useState(true);
   const [includeGodotCode, setIncludeGodotCode] = useState(true);
   const [showTexturePicker, setShowTexturePicker] = useState(false);
-
   const [exportingZip, setExportingZip] = useState(false);
   const [exportingSingle, setExportingSingle] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [lastSummary, setLastSummary] = useState<{
     totalFiles: number;
     totalBytes: number;
@@ -223,20 +240,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
       // ignore storage errors
     }
   }, [frameStyle, selection]);
-
-  useEffect(() => {
-    if (!animEnabled) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      setAnimPhase((p) => p + dt * 1.15);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [animEnabled]);
 
   useEffect(() => {
     if (!autoSlide || layoutMode !== 'slider_3d') return;
@@ -291,13 +294,13 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
     }));
   };
 
-  const applyFrameStyle = useCallback((nextStyle: IllustratedStageFrameId) => {
-    setFrameStyle(nextStyle);
+  const applyFrameStyle = (nextFrame: IllustratedStageFrameId) => {
+    setFrameStyle(nextFrame);
     setSelection((prev) => ({
       ...prev,
-      nodeStyle: FRAME_TO_NODE_STYLE[nextStyle] ?? prev.nodeStyle,
+      nodeStyle: FRAME_TO_NODE_STYLE[nextFrame] ?? prev.nodeStyle,
     }));
-  }, []);
+  };
 
   const handleReset = () => {
     setFrameStyle('orb_portal');
@@ -309,8 +312,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
     setCurrentStage(6);
     setStageStars({ 1: 3, 2: 3, 3: 2, 4: 3, 5: 3 });
     setSelectedStageNum(6);
-    setExportScope('current');
-    setCustomExportStages([6]);
+    setExportError(null);
   };
 
   const getStageState = (num: number): StageNodeState => {
@@ -356,14 +358,25 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
 
   const effectiveExportStages = useMemo(() => {
     if (exportScope === 'current') return [selectedStageNum];
-    if (exportScope === 'all') return Array.from({ length: stageCount }, (_, i) => i + 1);
-    return customExportStages.filter((n) => n >= 1 && n <= stageCount).sort((a, b) => a - b);
-  }, [exportScope, selectedStageNum, stageCount, customExportStages]);
+    if (exportScope === 'all') return visibleStages.map((s) => s.stage);
+    const filtered = customExportStages.filter((n) => n >= 1 && n <= stageCount);
+    return filtered.length > 0 ? filtered : [selectedStageNum];
+  }, [exportScope, selectedStageNum, visibleStages, customExportStages, stageCount]);
+
+  const hasAnyExportItem =
+    selectedExportTextures.length > 0 ||
+    includeStageArt ||
+    includeAnimSheet ||
+    includeDataJson ||
+    includeGodotCode;
 
   const toggleCustomStage = (num: number) => {
-    setCustomExportStages((prev) =>
-      prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num].sort((a, b) => a - b)
-    );
+    setCustomExportStages((prev) => {
+      if (prev.includes(num)) {
+        return prev.length <= 1 ? prev : prev.filter((n) => n !== num);
+      }
+      return [...prev, num].sort((a, b) => a - b);
+    });
   };
 
   const toggleExportTexture = (kind: StageAssetKind) => {
@@ -372,15 +385,9 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
     );
   };
 
-  const hasAnyExportItem =
-    selectedExportTextures.length > 0 ||
-    (includeStageArt && effectiveExportStages.length > 0) ||
-    includeAnimSheet ||
-    (includeDataJson && effectiveExportStages.length > 0) ||
-    includeGodotCode;
-
   const handleExportZip = async () => {
     if (!hasAnyExportItem) return;
+    setExportError(null);
     try {
       setExportingZip(true);
       const filter: StageExportFilter = {
@@ -402,21 +409,33 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
         filter
       );
       setLastSummary(summary);
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message
+          ? `خطا در ساخت فایل ZIP: ${err.message}`
+          : 'خطا در ساخت فایل ZIP خروجی گودوت.'
+      );
     } finally {
       setExportingZip(false);
     }
   };
 
   const handleExportSingle = async (kind: StageAssetKind) => {
+    setExportError(null);
     try {
       setExportingSingle(kind);
       await downloadSingleStageTexture(kind, selection, exportSize, exportFormat, exportQuality);
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message ? err.message : 'خطا در دانلود تکسچر انتخابی.'
+      );
     } finally {
       setExportingSingle(null);
     }
   };
 
   const handleExportArt = async (key: string, url: string) => {
+    setExportError(null);
     try {
       setExportingSingle(`art_${key}`);
       const canvas = await renderCroppedStageArtCanvas(
@@ -433,6 +452,10 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message ? err.message : 'خطا در دانلود تصویر استیج.'
+      );
     } finally {
       setExportingSingle(null);
     }
@@ -476,9 +499,13 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
   };
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row min-h-0 lg:h-[calc(100vh-4rem)] lg:overflow-hidden">
+    <div
+      className={`flex-1 flex flex-col lg:flex-row min-h-0 lg:min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] ${
+        animEnabled ? '' : 'stage-anim-paused'
+      }`}
+    >
       {/* Right Control Sidebar (RTL) */}
-      <aside className="w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-white border-b lg:border-b-0 lg:border-l border-[#DDE2EA] p-4 lg:p-5 overflow-y-auto space-y-5">
+      <aside className="order-2 lg:order-1 w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-[#DDE2EA] p-4 lg:p-5 overflow-y-auto space-y-5">
         <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EDF0F5]">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-[#FFF1EC] text-[#E85D2A] flex items-center justify-center shrink-0">
@@ -628,138 +655,190 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
 
         {/* Selective Export Options */}
         <div className="space-y-3 pt-3 border-t border-[#EDF0F5]">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-bold text-[#3D4556]">خروجی انتخابی گودوت ۴</h2>
-            <span className="text-[10.5px] font-semibold text-[#E85D2A]">
-              {effectiveExportStages.length} استیج
+            <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#FFF1EC] text-[#E85D2A]">
+              {effectiveExportStages.length} استیج انتخاب‌شده
             </span>
           </div>
 
-          {/* 1) Stage Scope Picker */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold text-[#5A6275] block">
-              استیج‌های داخل خروجی:
-            </span>
-            <div className="grid grid-cols-3 gap-1 p-1 bg-[#EDF0F5] rounded-lg">
-              {(
-                [
-                  { id: 'current', label: `فعلی (${selectedStageNum})` },
-                  { id: 'custom', label: 'انتخابی' },
-                  { id: 'all', label: `همه (${stageCount})` },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setExportScope(opt.id)}
-                  className={`px-1.5 py-1 text-[10.5px] font-bold rounded-md transition-colors whitespace-nowrap ${
-                    exportScope === opt.id
-                      ? 'bg-white text-[#E85D2A] shadow-xs'
-                      : 'text-[#5A6275] hover:text-[#181C26]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            {exportScope === 'custom' && (
-              <div className="grid grid-cols-5 gap-1 pt-1">
-                {Array.from({ length: stageCount }, (_, i) => i + 1).map((num) => {
-                  const checked = customExportStages.includes(num);
-                  return (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => toggleCustomStage(num)}
-                      className={`h-7 rounded-md text-[11px] font-bold border transition-colors ${
-                        checked
-                          ? 'bg-[#E85D2A] text-white border-[#E85D2A]'
-                          : 'bg-[#F4F6F9] text-[#4A5264] border-[#DDE2EA] hover:bg-[#E9EDF4]'
-                      }`}
-                    >
-                      {num}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 2) Export Components Checklist */}
-          <div className="space-y-1.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[#3D4556]">موارد انتخاب‌شده برای خروجی:</span>
+          {/* Export Scope */}
+          <div className="grid grid-cols-3 gap-1 p-1 bg-[#EDF0F5] rounded-lg">
+            {(
+              [
+                { id: 'current', label: `استیج ${selectedStageNum}` },
+                { id: 'custom', label: 'انتخابی' },
+                { id: 'all', label: `همه (${stageCount})` },
+              ] as { id: StageExportScope; label: string }[]
+            ).map((opt) => (
               <button
+                key={opt.id}
                 type="button"
-                onClick={() => setShowTexturePicker((v) => !v)}
-                className="text-[10.5px] font-bold text-[#E85D2A] hover:underline"
+                onClick={() => setExportScope(opt.id)}
+                className={`px-1.5 py-1.5 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap ${
+                  exportScope === opt.id
+                    ? 'bg-white text-[#E85D2A] shadow-sm'
+                    : 'text-[#5A6275] hover:text-[#181C26]'
+                }`}
               >
-                {showTexturePicker
-                  ? 'بستن لیست تکسچرها'
-                  : `تکسچرها (${selectedExportTextures.length}/${ASSET_DOWNLOAD_LIST.length})`}
+                {opt.label}
               </button>
-            </div>
+            ))}
+          </div>
 
-            {showTexturePicker && (
-              <div className="grid grid-cols-2 gap-1 py-1.5 border-y border-[#E2E8F0]">
-                {ASSET_DOWNLOAD_LIST.map((item) => {
-                  const active = selectedExportTextures.includes(item.kind);
+          {exportScope === 'custom' && (
+            <div className="p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg space-y-2">
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-[#475569]">
+                <span>انتخاب استیج‌های داخل ZIP:</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCustomExportStages(visibleStages.map((s) => s.stage))}
+                    className="text-[#E85D2A] hover:underline"
+                  >
+                    همه
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomExportStages([selectedStageNum])}
+                    className="text-[#1F8A70] hover:underline"
+                  >
+                    فقط همین
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {visibleStages.map((meta) => {
+                  const selected = customExportStages.includes(meta.stage);
+                  const isBoss = meta.stage % 5 === 0;
                   return (
                     <button
-                      key={item.kind}
+                      key={meta.id}
                       type="button"
-                      onClick={() => toggleExportTexture(item.kind)}
-                      className={`px-2 py-1 text-[10.5px] font-semibold rounded-md border text-right transition-colors ${
-                        active
-                          ? 'bg-[#FFF1EC] text-[#C84315] border-[#F8C4B0]'
-                          : 'bg-white text-[#64748B] border-[#DDE2EA]'
+                      onClick={() => toggleCustomStage(meta.stage)}
+                      className={`py-1 rounded text-[11px] font-bold border transition-colors ${
+                        selected
+                          ? isBoss
+                            ? 'bg-[#FFF7ED] border-[#F59E0B] text-[#B45309]'
+                            : 'bg-[#FFF1EC] border-[#E85D2A] text-[#E85D2A]'
+                          : 'bg-white border-[#DDE2EA] text-[#64748B] hover:border-[#94A3B8]'
                       }`}
                     >
-                      {active ? '✓ ' : ''}
-                      {item.label}
+                      {meta.stage}
                     </button>
                   );
                 })}
               </div>
-            )}
+            </div>
+          )}
 
-            <label className="flex items-center justify-between text-[11px] font-medium text-[#3D4556] cursor-pointer">
-              <span>تصویر جزیره (فقط استیج‌های انتخابی)</span>
+          {/* Included Bundle Components */}
+          <div className="p-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg space-y-1.5">
+            <p className="text-[11px] font-bold text-[#3D4556] mb-1">محتویات پکیج خروجی:</p>
+            <label className="flex items-center justify-between text-[11px] text-[#334155] cursor-pointer">
+              <span>تصویر هنری استیج‌های انتخابی</span>
               <input
                 type="checkbox"
                 checked={includeStageArt}
                 onChange={(e) => setIncludeStageArt(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#E85D2A] rounded"
+                className="w-3.5 h-3.5 accent-[#E85D2A]"
               />
             </label>
-            <label className="flex items-center justify-between text-[11px] font-medium text-[#3D4556] cursor-pointer">
-              <span>شیت انیمیشن ۸ فریمی حلقه فعال</span>
+            <label className="flex items-center justify-between text-[11px] text-[#334155] cursor-pointer">
+              <span>شیت انیمیشن ۸ فریم</span>
               <input
                 type="checkbox"
                 checked={includeAnimSheet}
                 onChange={(e) => setIncludeAnimSheet(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#E85D2A] rounded"
+                className="w-3.5 h-3.5 accent-[#E85D2A]"
               />
             </label>
-            <label className="flex items-center justify-between text-[11px] font-medium text-[#3D4556] cursor-pointer">
-              <span>داده مراحل و نقشه‌ها (JSON)</span>
+            <label className="flex items-center justify-between text-[11px] text-[#334155] cursor-pointer">
+              <span>فایل داده مراحل (stages_data.json)</span>
               <input
                 type="checkbox"
                 checked={includeDataJson}
                 onChange={(e) => setIncludeDataJson(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#E85D2A] rounded"
+                className="w-3.5 h-3.5 accent-[#E85D2A]"
               />
             </label>
-            <label className="flex items-center justify-between text-[11px] font-medium text-[#3D4556] cursor-pointer">
-              <span>اسکریپت و شیدر گودوت ۴ (.gd)</span>
+            <label className="flex items-center justify-between text-[11px] text-[#334155] cursor-pointer">
+              <span>اسکریپت و شیدر گودوت ۴ (.gd / .gdshader)</span>
               <input
                 type="checkbox"
                 checked={includeGodotCode}
                 onChange={(e) => setIncludeGodotCode(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#E85D2A] rounded"
+                className="w-3.5 h-3.5 accent-[#E85D2A]"
               />
             </label>
+
+            <div className="pt-1 border-t border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => setShowTexturePicker((v) => !v)}
+                className="w-full flex items-center justify-between text-[11px] font-bold text-[#3D4556] hover:text-[#E85D2A]"
+              >
+                <span>
+                  تکسچرهای قاب و آیکون ({selectedExportTextures.length}/{ASSET_DOWNLOAD_LIST.length})
+                </span>
+                <span className="text-[10px] text-[#64748B]">
+                  {showTexturePicker ? 'بستن' : 'انتخاب / دانلود تکی'}
+                </span>
+              </button>
+
+              {showTexturePicker && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] text-[#64748B]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedExportTextures(ASSET_DOWNLOAD_LIST.map((item) => item.kind))
+                      }
+                      className="text-[#E85D2A] font-bold hover:underline"
+                    >
+                      انتخاب همه
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedExportTextures([])}
+                      className="hover:underline"
+                    >
+                      حذف همه
+                    </button>
+                  </div>
+                  <div className="space-y-1 max-h-44 overflow-y-auto pl-0.5">
+                    {ASSET_DOWNLOAD_LIST.map((item) => {
+                      const checked = selectedExportTextures.includes(item.kind);
+                      return (
+                        <div
+                          key={item.kind}
+                          className="flex items-center justify-between gap-1.5 px-2 py-1 bg-white border border-[#DDE2EA] rounded-md text-[10.5px]"
+                        >
+                          <label className="flex items-center gap-1.5 cursor-pointer truncate">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleExportTexture(item.kind)}
+                              className="w-3.5 h-3.5 accent-[#E85D2A]"
+                            />
+                            <span className="truncate font-semibold text-[#2D3648]">{item.label}</span>
+                          </label>
+                          <button
+                            type="button"
+                            title={`دانلود تکی ${item.label}`}
+                            onClick={() => handleExportSingle(item.kind)}
+                            disabled={exportingSingle === item.kind}
+                            className="p-1 rounded text-[#5A6275] hover:bg-[#EDF0F5] hover:text-[#E85D2A] disabled:opacity-50"
+                          >
+                            <Download className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -799,53 +878,46 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
             <span>
               {exportingZip
                 ? 'در حال ساخت خروجی انتخابی…'
-                : `دانلود خروجی انتخابی (${effectiveExportStages.length} استیج)`}
+                : exportScope === 'current'
+                  ? `دانلود خروجی استیج ${selectedStageNum} (ZIP)`
+                  : `دانلود خروجی انتخابی (${effectiveExportStages.length} استیج)`}
             </span>
           </button>
 
-          {lastSummary && (
-            <div className="p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[11px] text-[#065F46] font-medium">
-              خروجی دانلود شد: {lastSummary.totalFiles} فایل ({lastSummary.ext.toUpperCase()}) · حجم کل{' '}
-              {(lastSummary.totalBytes / 1024).toFixed(1)} کیلوبایت
+          <button
+            type="button"
+            onClick={() => handleExportArt(activeStageArt.key, activeStageArt.url)}
+            disabled={exportingSingle === `art_${activeStageArt.key}`}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#2D3648] bg-[#F4F6F9] hover:bg-[#E9EDF4] border border-[#DDE2EA] rounded-lg transition-colors disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5 text-[#E85D2A]" />
+            <span>دانلود تکی تصویر «{activeStageArt.labelFa}»</span>
+          </button>
+
+          {exportError && (
+            <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg text-[11px] text-[#B91C1C] flex items-center justify-between gap-2">
+              <span>{exportError}</span>
+              <button
+                type="button"
+                onClick={() => setExportError(null)}
+                className="font-bold hover:underline shrink-0"
+              >
+                بستن
+              </button>
             </div>
           )}
 
-          {/* Individual quick downloads */}
-          <div className="space-y-1.5 pt-1">
-            <p className="text-[11px] font-semibold text-[#5A6275]">
-              دانلود تکی سریع (تصویر استیج {selectedStageNum} و قاب‌ها):
-            </p>
-            <button
-              type="button"
-              onClick={() => handleExportArt(activeStageArt.key, activeStageArt.url)}
-              disabled={exportingSingle === `art_${activeStageArt.key}`}
-              className="w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] font-bold text-[#181C26] bg-[#FFF1EC] hover:bg-[#FFE4DA] border border-[#F8C4B0] rounded-md transition-colors disabled:opacity-50"
-            >
-              <span className="truncate">
-                تصویر استیج {selectedStageNum} ({activeStageArt.labelFa})
-              </span>
-              <Download className="w-3.5 h-3.5 text-[#E85D2A] shrink-0" />
-            </button>
-            <div className="grid grid-cols-2 gap-1.5">
-              {ASSET_DOWNLOAD_LIST.map((item) => (
-                <button
-                  key={item.kind}
-                  type="button"
-                  onClick={() => handleExportSingle(item.kind)}
-                  disabled={exportingSingle === item.kind}
-                  className="inline-flex items-center justify-between gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#2D3648] bg-[#F4F6F9] hover:bg-[#E9EDF4] border border-[#DDE2EA] rounded-md transition-colors disabled:opacity-50"
-                >
-                  <span className="truncate">{item.label}</span>
-                  <Download className="w-3 h-3 text-[#5A6275] shrink-0" />
-                </button>
-              ))}
+          {lastSummary && (
+            <div className="p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[11px] text-[#065F46] font-medium">
+              خروجی آماده شد: {lastSummary.totalFiles} فایل ({lastSummary.ext.toUpperCase()}) · حجم کل{' '}
+              {(lastSummary.totalBytes / 1024).toFixed(1)} کیلوبایت
             </div>
-          </div>
+          )}
         </div>
       </aside>
 
-      {/* Main Content (Single-viewport on desktop — zero page scroll) */}
-      <section className="flex-1 min-w-0 min-h-0 p-3 lg:p-3.5 flex flex-col gap-2.5 overflow-y-auto lg:overflow-hidden bg-[#F4F6F9]">
+      {/* Main Content */}
+      <section className="order-1 lg:order-2 flex-1 min-w-0 min-h-0 p-3 lg:p-3.5 flex flex-col gap-2.5 overflow-y-auto bg-[#F4F6F9]">
         {/* Top Compact Section Switcher & Preview Controls */}
         <div className="shrink-0 bg-white border border-[#DDE2EA] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
           <div className="flex items-center gap-1 p-0.5 bg-[#EDF0F5] rounded-lg">
@@ -962,10 +1034,9 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                 <div className="pointer-events-none absolute inset-0 overflow-hidden">
                   <div className="absolute inset-0 bg-gradient-to-b from-[#070612]/80 via-[#0A0815]/45 to-[#070612]/90" />
                   <div
-                    className="absolute -top-16 right-10 w-64 h-64 rounded-full blur-3xl opacity-35"
+                    className="stage-glow-float absolute -top-16 right-10 w-64 h-64 rounded-full blur-3xl opacity-35"
                     style={{
                       backgroundColor: activeStageArt.accentHex,
-                      transform: `translate(${Math.sin(animPhase * 0.7) * 14}px, ${Math.cos(animPhase * 0.6) * 6}px)`,
                     }}
                   />
                   <div
@@ -1096,8 +1167,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                           if (absOff > 2) return null;
 
                           const translateX = offset * (isPoster ? 136 : 132) + stageSwipe.dragX;
-                          const translateZ = -absOff * 108;
-                          const rotateY = -offset * 25;
+                          const rotateY = -offset * 22;
                           const scale = absOff === 0 ? 1.04 : absOff === 1 ? 0.78 : 0.6;
                           const opacity = absOff === 0 ? 1 : absOff === 1 ? 0.78 : 0.44;
                           const zIndex = 30 - absOff * 10;
@@ -1111,7 +1181,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                                   : 'transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
                               }`}
                               style={{
-                                transform: `translateX(${translateX}px) translateZ(${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
+                                transform: `perspective(1100px) translateX(${translateX}px) rotateY(${rotateY}deg) scale(${scale})`,
                                 opacity,
                                 zIndex,
                               }}
@@ -1126,7 +1196,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                                 isSelected={absOff === 0}
                                 theme={theme}
                                 size={108}
-                                animPhase={animPhase}
                                 onClick={() => {
                                   if (!stageSwipe.isClickSuppressed()) {
                                     setSelectedStageNum(meta.stage);
@@ -1225,7 +1294,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                                 strokeOpacity={isActive ? 0.88 : 0.45}
                                 strokeWidth={2.8}
                                 strokeDasharray={isActive ? '12 7' : '6 8'}
-                                strokeDashoffset={isActive ? -animPhase * 20 : 0}
+                                className={isActive ? 'stage-path-flow' : undefined}
                                 strokeLinecap="round"
                               />
                             </g>
@@ -1258,7 +1327,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                             strokeOpacity={isActive ? 0.92 : 0.4}
                             strokeWidth={7}
                             strokeDasharray="2 14"
-                            strokeDashoffset={isActive ? -animPhase * 15 : 0}
+                            className={isActive ? 'stage-path-flow' : undefined}
                             strokeLinecap="round"
                           />
                         );
@@ -1291,7 +1360,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                           isSelected={isSelected}
                           theme={theme}
                           size={size}
-                          animPhase={animPhase}
                           onClick={() => setSelectedStageNum(meta.stage)}
                         />
                       </div>
@@ -1304,7 +1372,7 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
               {layoutMode === 'grid_cards' && (
                 <div
                   key={`grid-${frameStyle}`}
-                  className="stage-view-enter relative z-10 p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 justify-items-center"
+                  className="stage-view-enter relative z-10 h-full p-4 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 justify-items-center"
                 >
                   {visibleStages.map((meta) => (
                     <StagePortalCard
@@ -1318,7 +1386,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                       isSelected={meta.stage === selectedStageNum}
                       theme={theme}
                       size={88}
-                      animPhase={animPhase}
                       onClick={() => setSelectedStageNum(meta.stage)}
                     />
                   ))}
@@ -1345,7 +1412,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                           isSelected={isSelected}
                           theme={theme}
                           size={isSelected ? 114 : 90}
-                          animPhase={animPhase}
                           onClick={() => setSelectedStageNum(meta.stage)}
                         />
                       );
@@ -1416,7 +1482,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                         isBoss={false}
                         theme={theme}
                         size={78}
-                        animPhase={animPhase}
                         onClick={() => {
                           applyFrameStyle(model.id);
                           setActiveSection('showcase');
@@ -1432,7 +1497,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                         isSelected={active}
                         theme={theme}
                         size={82}
-                        animPhase={animPhase}
                         onClick={() => {
                           applyFrameStyle(model.id);
                           setActiveSection('showcase');
@@ -1447,7 +1511,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                         isBoss
                         theme={theme}
                         size={78}
-                        animPhase={animPhase}
                         onClick={() => {
                           applyFrameStyle(model.id);
                           setActiveSection('showcase');
@@ -1462,7 +1525,6 @@ export function StageDisplayStudioView({ onSelectMapForArena }: StageDisplayStud
                         isBoss={false}
                         theme={theme}
                         size={74}
-                        animPhase={animPhase}
                         onClick={() => {
                           applyFrameStyle(model.id);
                           setActiveSection('showcase');

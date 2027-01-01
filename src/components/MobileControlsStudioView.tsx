@@ -107,26 +107,56 @@ function ControlThumbCanvas({
   width = 96,
   draw,
   deps,
+  animate = false,
 }: {
   width?: number;
-  draw: (ctx: CanvasRenderingContext2D, size: number) => void;
+  draw: (ctx: CanvasRenderingContext2D, size: number, phase: number) => void;
   deps: unknown[];
+  animate?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const px = Math.round(width * dpr);
-    canvas.width = px;
-    canvas.height = px;
+    if (canvas.width !== px || canvas.height !== px) {
+      canvas.width = px;
+      canvas.height = px;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    if (!animate) {
+      ctx.clearRect(0, 0, px, px);
+      drawRef.current(ctx, px, 0.15);
+      return;
+    }
+
+    let raf = 0;
+    const cycleMs = 3200;
+    const start = performance.now();
+    let lastDraw = 0;
+
+    const renderFrame = (now: number) => {
+      if (now - lastDraw >= 32) {
+        lastDraw = now;
+        const phase = ((now - start) % cycleMs) / cycleMs;
+        ctx.clearRect(0, 0, px, px);
+        drawRef.current(ctx, px, phase);
+      }
+      raf = requestAnimationFrame(renderFrame);
+    };
+
     ctx.clearRect(0, 0, px, px);
-    draw(ctx, px);
+    drawRef.current(ctx, px, 0);
+    raf = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [width, ...deps]);
+  }, [width, animate, ...deps]);
 
   return (
     <canvas
@@ -168,12 +198,12 @@ export function MobileControlsStudioView() {
   const [selection, setSelection] = useState<MobileControlSelection>(loadSavedSelection);
   const [previewBg, setPreviewBg] = useState<PreviewBg>('dark');
   const [animEnabled, setAnimEnabled] = useState(true);
-  const [animPhase, setAnimPhase] = useState(0);
   const [exportSize, setExportSize] = useState<256 | 512>(256);
   const [exportFormat, setExportFormat] = useState<ExportImageFormat>('webp_lossless');
   const [exportQuality, setExportQuality] = useState<number>(0.96);
   const [exportingZip, setExportingZip] = useState(false);
   const [exportingSingle, setExportingSingle] = useState<ControlAssetKind | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [lastSummary, setLastSummary] = useState<{
     totalFiles: number;
     totalBytes: number;
@@ -200,20 +230,6 @@ export function MobileControlsStudioView() {
       // ignore storage errors
     }
   }, [selection]);
-
-  // Smooth continuous animation loop driving rotating rings & pulsing neon effects
-  useEffect(() => {
-    if (!animEnabled) return;
-    let raf = 0;
-    const cycleMs = 3200;
-    const start = performance.now();
-    const tick = (now: number) => {
-      setAnimPhase(((now - start) % cycleMs) / cycleMs);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [animEnabled]);
 
   // Animated reload ring simulation in test pad
   useEffect(() => {
@@ -327,6 +343,7 @@ export function MobileControlsStudioView() {
 
   const handleExportZip = async () => {
     try {
+      setExportError(null);
       setExportingZip(true);
       const summary = await downloadMobileControlsZipBundle(
         selection,
@@ -335,6 +352,10 @@ export function MobileControlsStudioView() {
         exportQuality
       );
       setLastSummary(summary);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'خطا در ساخت فایل ZIP کنترل‌های لمسی رخ داد.'
+      );
     } finally {
       setExportingZip(false);
     }
@@ -342,8 +363,13 @@ export function MobileControlsStudioView() {
 
   const handleExportSingle = async (kind: ControlAssetKind) => {
     try {
+      setExportError(null);
       setExportingSingle(kind);
       await downloadControlTexture(kind, selection, exportSize, exportFormat, exportQuality);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'خطا در دانلود تصویر دکمه رخ داد.'
+      );
     } finally {
       setExportingSingle(null);
     }
@@ -364,7 +390,7 @@ export function MobileControlsStudioView() {
   return (
     <div className="flex-1 flex flex-col lg:flex-row min-w-0 bg-[#F4F6F9]">
       {/* Right Sidebar (RTL): Customization & Export */}
-      <aside className="w-full lg:w-80 xl:w-[340px] shrink-0 bg-white border-b lg:border-b-0 lg:border-l border-[#DDE2EA] p-4 lg:p-5 overflow-y-auto space-y-5">
+      <aside className="order-2 lg:order-1 w-full lg:w-80 xl:w-[340px] shrink-0 bg-white border-t lg:border-t-0 lg:border-l border-[#DDE2EA] p-4 lg:p-5 overflow-y-auto space-y-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Gamepad2 className="w-5 h-5 text-[#E85D2A]" />
@@ -538,6 +564,12 @@ export function MobileControlsStudioView() {
             </span>
           </p>
 
+          {exportError && (
+            <div className="p-2.5 bg-[#FEF2F2] border border-[#FECACA] rounded-lg text-[11px] text-[#B91C1C] font-medium">
+              {exportError}
+            </div>
+          )}
+
           {lastSummary && (
             <div className="p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[11px] text-[#065F46] font-medium">
               پکیج دانلود شد: {lastSummary.totalFiles} فایل ({lastSummary.ext.toUpperCase()}) · حجم کل{' '}
@@ -567,7 +599,7 @@ export function MobileControlsStudioView() {
       </aside>
 
       {/* Main Content: Live Interactive Test Pad + Style Galleries + Godot Script */}
-      <section className="flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto space-y-6">
+      <section className="order-1 lg:order-2 flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto space-y-6">
         {/* Live Interactive Test Pad */}
         <div className="bg-white border border-[#DDE2EA] rounded-xl overflow-hidden shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#EDF0F5]">
@@ -625,24 +657,21 @@ export function MobileControlsStudioView() {
             {(previewBg === 'dark' || previewBg === 'grass') && (
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
                 <div
-                  className="absolute -bottom-10 right-6 w-52 h-52 rounded-full blur-3xl opacity-35 transition-transform duration-150"
+                  className="stage-glow-float absolute -bottom-10 right-6 w-52 h-52 rounded-full blur-3xl opacity-35"
                   style={{
                     backgroundColor: theme.joystickAccent,
-                    transform: `translate(${Math.sin(animPhase) * 10}px, ${Math.cos(animPhase * 0.8) * 8}px)`,
                   }}
                 />
                 <div
-                  className="absolute -top-12 left-16 w-48 h-48 rounded-full blur-3xl opacity-30 transition-transform duration-150"
+                  className="stage-glow-float absolute -top-12 left-16 w-48 h-48 rounded-full blur-3xl opacity-30"
                   style={{
                     backgroundColor: theme.fireAccent,
-                    transform: `translate(${Math.cos(animPhase * 0.9) * 12}px, ${Math.sin(animPhase) * 8}px)`,
                   }}
                 />
                 <div
-                  className="absolute bottom-2 left-44 w-40 h-40 rounded-full blur-3xl opacity-25 transition-transform duration-150"
+                  className="stage-glow-float absolute bottom-2 left-44 w-40 h-40 rounded-full blur-3xl opacity-25"
                   style={{
                     backgroundColor: theme.reloadAccent,
-                    transform: `translate(${Math.sin(animPhase * 1.1 + 1.2) * 10}px, ${Math.cos(animPhase) * 7}px)`,
                   }}
                 />
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,0.08),transparent_60%)]" />
@@ -695,8 +724,9 @@ export function MobileControlsStudioView() {
               )}
               <ControlThumbCanvas
                 width={152}
-                deps={[joystickStyle, theme, animPhase]}
-                draw={(ctx, s) => drawJoystickBase(ctx, joystickStyle, theme, s, animPhase)}
+                animate={animEnabled}
+                deps={[joystickStyle, theme]}
+                draw={(ctx, s, phase) => drawJoystickBase(ctx, joystickStyle, theme, s, phase)}
               />
               <div
                 className="absolute pointer-events-none transition-transform duration-75"
@@ -706,9 +736,10 @@ export function MobileControlsStudioView() {
               >
                 <ControlThumbCanvas
                   width={88}
-                  deps={[joystickStyle, theme, joyActive, animPhase]}
-                  draw={(ctx, s) =>
-                    drawJoystickKnob(ctx, joystickStyle, theme, s, joyActive, animPhase)
+                  animate={animEnabled}
+                  deps={[joystickStyle, theme, joyActive]}
+                  draw={(ctx, s, phase) =>
+                    drawJoystickKnob(ctx, joystickStyle, theme, s, joyActive, phase)
                   }
                 />
               </div>
@@ -732,8 +763,9 @@ export function MobileControlsStudioView() {
                 )}
                 <ControlThumbCanvas
                   width={92}
-                  deps={[reloadStyle, theme, reloadDown, reloadProgress, animPhase]}
-                  draw={(ctx, s) =>
+                  animate={animEnabled}
+                  deps={[reloadStyle, theme, reloadDown, reloadProgress]}
+                  draw={(ctx, s, phase) =>
                     drawReloadButton(
                       ctx,
                       reloadStyle,
@@ -741,7 +773,7 @@ export function MobileControlsStudioView() {
                       s,
                       reloadDown,
                       reloadProgress ?? undefined,
-                      animPhase
+                      phase
                     )
                   }
                 />
@@ -763,9 +795,10 @@ export function MobileControlsStudioView() {
                 )}
                 <ControlThumbCanvas
                   width={126}
-                  deps={[fireStyle, theme, fireDown, animPhase]}
-                  draw={(ctx, s) =>
-                    drawFireButton(ctx, fireStyle, theme, s, fireDown, animPhase)
+                  animate={animEnabled}
+                  deps={[fireStyle, theme, fireDown]}
+                  draw={(ctx, s, phase) =>
+                    drawFireButton(ctx, fireStyle, theme, s, fireDown, phase)
                   }
                 />
               </button>
@@ -817,13 +850,13 @@ export function MobileControlsStudioView() {
                     <div className="relative z-10">
                       <ControlThumbCanvas
                         width={96}
-                        deps={[style.id, theme, animPhase]}
-                        draw={(ctx, s) => {
-                          drawJoystickBase(ctx, style.id, theme, s, animPhase);
+                        deps={[style.id, theme]}
+                        draw={(ctx, s, phase) => {
+                          drawJoystickBase(ctx, style.id, theme, s, phase);
                           ctx.save();
                           ctx.translate(s * 0.16, s * 0.16);
                           ctx.scale(0.68, 0.68);
-                          drawJoystickKnob(ctx, style.id, theme, s, false, animPhase);
+                          drawJoystickKnob(ctx, style.id, theme, s, false, phase);
                           ctx.restore();
                         }}
                       />
@@ -896,8 +929,8 @@ export function MobileControlsStudioView() {
                     <div className="relative z-10">
                       <ControlThumbCanvas
                         width={96}
-                        deps={[style.id, theme, animPhase]}
-                        draw={(ctx, s) => drawFireButton(ctx, style.id, theme, s, false, animPhase)}
+                        deps={[style.id, theme]}
+                        draw={(ctx, s, phase) => drawFireButton(ctx, style.id, theme, s, false, phase)}
                       />
                     </div>
                   </div>
@@ -971,9 +1004,9 @@ export function MobileControlsStudioView() {
                     <div className="relative z-10">
                       <ControlThumbCanvas
                         width={96}
-                        deps={[style.id, theme, animPhase]}
-                        draw={(ctx, s) =>
-                          drawReloadButton(ctx, style.id, theme, s, false, undefined, animPhase)
+                        deps={[style.id, theme]}
+                        draw={(ctx, s, phase) =>
+                          drawReloadButton(ctx, style.id, theme, s, false, undefined, phase)
                         }
                       />
                     </div>

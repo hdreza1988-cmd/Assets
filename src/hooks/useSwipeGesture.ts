@@ -39,6 +39,8 @@ export function useSwipeGesture({
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-no-swipe="true"]')) return;
     sessionRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -57,7 +59,7 @@ export function useSwipeGesture({
       const dy = e.clientY - s.startY;
 
       if (!s.lockedAxis) {
-        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
         s.lockedAxis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
       }
 
