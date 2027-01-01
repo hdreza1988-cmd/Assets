@@ -545,7 +545,7 @@ export function EntityExportPanel({
 export function MapsExportPanel({ activeMap }: { activeMap?: ArenaMapDefinition }) {
   const [stageNum, setStageNum] = useState<number>(activeMap?.stage ?? 1);
   const [mapId, setMapId] = useState<string>(activeMap?.id ?? ARENA_MAPS_DATA[0].id);
-  const [resId, setResId] = useState<MapExportResolution>('2400x1600');
+  const [resId, setResId] = useState<MapExportResolution>('9000x6000');
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<ProgressState | null>(null);
 
@@ -602,7 +602,7 @@ export function MapsExportPanel({ activeMap }: { activeMap?: ArenaMapDefinition 
         </div>
 
         {/* Resolution picker */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
           {MAP_EXPORT_RESOLUTIONS.map((r) => (
             <button
               key={r.id}
@@ -614,7 +614,14 @@ export function MapsExportPanel({ activeMap }: { activeMap?: ArenaMapDefinition 
                   : 'border-[#DCE1EA] bg-[#F9FAFC] hover:border-[#9CA6B8]'
               }`}
             >
-              <div className="text-xs font-mono font-extrabold text-[#181C26]">{r.label}</div>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-mono font-extrabold text-[#181C26]">{r.label}</span>
+                {r.isNative && (
+                  <span className="text-[9px] font-bold text-[#1F8A70] bg-[#1F8A70]/10 px-1 py-0.5 rounded whitespace-nowrap">
+                    ۱:۱
+                  </span>
+                )}
+              </div>
               <div className="text-[11px] text-[#5A6275] mt-0.5">{r.desc}</div>
             </button>
           ))}
@@ -662,7 +669,13 @@ export function MapsExportPanel({ activeMap }: { activeMap?: ArenaMapDefinition 
           <button
             type="button"
             disabled={busy !== null}
-            onClick={() => runAction('zip', () => downloadArenaMapZipBundle(selectedMap, resId))}
+            onClick={() =>
+              runAction('zip', () =>
+                downloadArenaMapZipBundle(selectedMap, resId, (done, total, label) => {
+                  setProgress({ done, total, label });
+                })
+              )
+            }
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#E85D2A] hover:bg-[#D14E1E] rounded-lg disabled:opacity-55"
           >
             <FolderArchive className="w-3.5 h-3.5" />
@@ -672,11 +685,17 @@ export function MapsExportPanel({ activeMap }: { activeMap?: ArenaMapDefinition 
           <button
             type="button"
             disabled={busy !== null}
-            onClick={() => runAction('png', () => downloadArenaMapPng(selectedMap, resId))}
+            onClick={() =>
+              runAction('png', () =>
+                downloadArenaMapPng(selectedMap, resId, (done, total, label) => {
+                  setProgress({ done, total, label });
+                })
+              )
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#181C26] hover:bg-[#2B3142] rounded-lg disabled:opacity-55"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>فقط PNG</span>
+            <span>{resId === 'tiled_9000x6000' ? 'دانلود ۲۴ تایل ۱:۱' : 'فقط PNG'}</span>
           </button>
 
           <button

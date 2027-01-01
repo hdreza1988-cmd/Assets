@@ -5327,7 +5327,7 @@ function drawStaticStream(
  * Renders any rectangular region of the massive 9000x6000 world seamlessly.
  * Used by both lazy 512x512 LRU chunk caching and overview thumbnail generation.
  */
-function renderMapRegion(
+export function renderMapRegion(
   ctx: CanvasRenderingContext2D,
   world: MapWorldData,
   rx0: number,

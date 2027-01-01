@@ -109,6 +109,7 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
   const [page, setPage] = useState(1);
   const [selectedMap, setSelectedMap] = useState<ArenaMapDefinition>(initialMap);
   const [exportingMap, setExportingMap] = useState(false);
+  const [exportProgressText, setExportProgressText] = useState('');
   const [weatherOverride, setWeatherOverride] = useState<MapWeatherKind | 'auto'>('auto');
   const [weatherIntensity, setWeatherIntensity] = useState<WeatherIntensity>('normal');
   const [inspectorZoom, setInspectorZoom] = useState<1 | 2.6 | 4.8>(1);
@@ -116,9 +117,14 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
   const handleExportMap = async () => {
     try {
       setExportingMap(true);
-      await downloadArenaMapZipBundle(selectedMap, '2400x1600');
+      setExportProgressText('در حال آماده‌سازی ۹۰۰۰×۶۰۰۰...');
+      await downloadArenaMapZipBundle(selectedMap, '9000x6000', (done, total) => {
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        setExportProgressText(`رندر مقیاس اصلی ۱:۱ (${pct}%)`);
+      });
     } finally {
       setExportingMap(false);
+      setExportProgressText('');
     }
   };
 
@@ -807,7 +813,11 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg bg-[#181C26] text-white hover:bg-[#2B303E] transition-colors disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5 text-[#E85D2A]" />
-                <span>{exportingMap ? 'در حال ساخت ZIP نقشه…' : 'خروجی ZIP نقشه (PNG + برخورد + گودوت)'}</span>
+                <span>
+                  {exportingMap
+                    ? exportProgressText || 'در حال ساخت ZIP اصلی…'
+                    : 'خروجی اصلی ۹۰۰۰×۶۰۰۰ (۱:۱ + برخورد + گودوت)'}
+                </span>
               </button>
             </div>
           </div>

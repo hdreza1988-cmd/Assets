@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { getBossSpecialMeta } from './bossSpecials';
 import { drawDragonBossFrame } from './dragonRenderer';
 import { drawEnemyFrame } from './enemyRenderer';
-import { getMapWorldData, renderArenaMapStatic } from './mapRenderer';
+import { getMapWorldData, renderArenaMapStatic, renderMapRegion } from './mapRenderer';
 import { drawWeaponIcon } from './renderer';
 import { getDirTag } from './spriteExport';
 import {
@@ -42,7 +42,14 @@ export const ENTITY_ANIMATIONS: EntityAnimSpec[] = [
   { id: 'death', labelFa: 'مرگ', frameCount: 8, fps: 10, loop: false },
 ];
 
-export type MapExportResolution = '1800x1200' | '2400x1600' | '3600x2400' | '4500x3000';
+export const NATIVE_TILE_SIZE = 1500;
+
+export type MapExportResolution =
+  | '9000x6000'
+  | 'tiled_9000x6000'
+  | '4500x3000'
+  | '2400x1600'
+  | '1800x1200';
 
 export const MAP_EXPORT_RESOLUTIONS: {
   id: MapExportResolution;
@@ -50,11 +57,29 @@ export const MAP_EXPORT_RESOLUTIONS: {
   w: number;
   h: number;
   desc: string;
+  isNative?: boolean;
+  isTiled?: boolean;
 }[] = [
-  { id: '1800x1200', label: '1800×1200', w: 1800, h: 1200, desc: 'سبک و سریع (مناسب موبایل)' },
-  { id: '2400x1600', label: '2400×1600', w: 2400, h: 1600, desc: 'متعادل (پیشنهادی گودوت)' },
-  { id: '3600x2400', label: '3600×2400', w: 3600, h: 2400, desc: 'کیفیت بالا (دسکتاپ)' },
-  { id: '4500x3000', label: '4500×3000', w: 4500, h: 3000, desc: 'فوق‌کیفیت (۲ برابر بزرگ‌تر)' },
+  {
+    id: '9000x6000',
+    label: '9000×6000',
+    w: 9000,
+    h: 6000,
+    desc: 'مقیاس اصلی ۱:۱ (تک‌فایل PNG)',
+    isNative: true,
+  },
+  {
+    id: 'tiled_9000x6000',
+    label: '9000×6000 تایل',
+    w: 9000,
+    h: 6000,
+    desc: 'مقیاس اصلی ۱:۱ (۲۴ تایل بدون افت گودوت)',
+    isNative: true,
+    isTiled: true,
+  },
+  { id: '4500x3000', label: '4500×3000', w: 4500, h: 3000, desc: 'نصف مقیاس اصلی (۰.۵×)' },
+  { id: '2400x1600', label: '2400×1600', w: 2400, h: 1600, desc: 'کم‌حجم (حدود ۰.۲۷×)' },
+  { id: '1800x1200', label: '1800×1200', w: 1800, h: 1200, desc: 'پیش‌نمایش سبک (۰.۲×)' },
 ];
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -786,35 +811,143 @@ export function getBossesByClan(clan: DragonClan | 'all'): DragonBossDefinition[
 // 3. ARENA MAP EXPORTER (High-Res PNG + Collision JSON + GD)
 // ============================================================
 
+function getMapResMeta(resId: MapExportResolution) {
+  return MAP_EXPORT_RESOLUTIONS.find((r) => r.id === resId) ?? MAP_EXPORT_RESOLUTIONS[0];
+}
+
+function buildNativeTileList(worldW: number, worldH: number, tileSize = NATIVE_TILE_SIZE) {
+  const cols = Math.ceil(worldW / tileSize);
+  const rows = Math.ceil(worldH / tileSize);
+  const tiles: { col: number; row: number; x: number; y: number; w: number; h: number; file: string }[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * tileSize;
+      const y = r * tileSize;
+      const w = Math.min(tileSize, worldW - x);
+      const h = Math.min(tileSize, worldH - y);
+      tiles.push({
+        col: c,
+        row: r,
+        x,
+        y,
+        w,
+        h,
+        file: `tiles/tile_r${String(r).padStart(2, '0')}_c${String(c).padStart(2, '0')}.png`,
+      });
+    }
+  }
+  return { cols, rows, tileSize, tiles };
+}
+
 export function renderArenaMapExportCanvas(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000'
 ): HTMLCanvasElement {
-  const res = MAP_EXPORT_RESOLUTIONS.find((r) => r.id === resId) ?? MAP_EXPORT_RESOLUTIONS[1];
+  const res = getMapResMeta(resId);
   const world = getMapWorldData(map);
   const canvas = document.createElement('canvas');
   canvas.width = res.w;
   canvas.height = res.h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.save();
-    ctx.scale(res.w / world.w, res.h / world.h);
-    renderArenaMapStatic(ctx, world, false);
-    ctx.restore();
+    if (res.w === world.w && res.h === world.h) {
+      const { tiles } = buildNativeTileList(world.w, world.h);
+      for (const t of tiles) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(t.x, t.y, t.w, t.h);
+        ctx.clip();
+        renderMapRegion(ctx, world, t.x, t.y, t.w, t.h, false);
+        ctx.restore();
+      }
+    } else {
+      ctx.save();
+      ctx.scale(res.w / world.w, res.h / world.h);
+      renderArenaMapStatic(ctx, world, false);
+      ctx.restore();
+    }
   }
   return canvas;
 }
 
+/** Async region-by-region renderer keeping UI responsive during true 1:1 9000x6000 exports */
+export async function renderArenaMapExportCanvasAsync(
+  map: ArenaMapDefinition,
+  resId: MapExportResolution = '9000x6000',
+  onProgress?: (done: number, total: number, label: string) => void
+): Promise<HTMLCanvasElement> {
+  const res = getMapResMeta(resId);
+  const world = getMapWorldData(map);
+  const canvas = document.createElement('canvas');
+  canvas.width = res.w;
+  canvas.height = res.h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  if (res.w === world.w && res.h === world.h) {
+    const { tiles } = buildNativeTileList(world.w, world.h);
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      onProgress?.(i, tiles.length, `رندر ۱:۱ تایل ${i + 1}/${tiles.length} (${t.x}, ${t.y})`);
+      await yieldFrame();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(t.x, t.y, t.w, t.h);
+      ctx.clip();
+      renderMapRegion(ctx, world, t.x, t.y, t.w, t.h, false);
+      ctx.restore();
+    }
+    onProgress?.(tiles.length, tiles.length, 'در حال ذخیره PNG کامل 9000×6000...');
+  } else {
+    onProgress?.(0, 1, `رندر نقشه ${res.w}×${res.h}...`);
+    await yieldFrame();
+    ctx.save();
+    ctx.scale(res.w / world.w, res.h / world.h);
+    renderArenaMapStatic(ctx, world, false);
+    ctx.restore();
+    onProgress?.(1, 1, 'در حال ذخیره PNG...');
+  }
+  return canvas;
+}
+
+async function renderNativeTilesToZip(
+  zip: JSZip,
+  world: ReturnType<typeof getMapWorldData>,
+  onProgress?: (done: number, total: number, label: string) => void
+) {
+  const tileMeta = buildNativeTileList(world.w, world.h);
+  const tileCanvas = document.createElement('canvas');
+  for (let i = 0; i < tileMeta.tiles.length; i++) {
+    const t = tileMeta.tiles[i];
+    onProgress?.(i, tileMeta.tiles.length, `تایل ۱:۱ شماره ${i + 1}/${tileMeta.tiles.length}`);
+    await yieldFrame();
+    tileCanvas.width = t.w;
+    tileCanvas.height = t.h;
+    const tctx = tileCanvas.getContext('2d');
+    if (tctx) {
+      tctx.clearRect(0, 0, t.w, t.h);
+      tctx.save();
+      tctx.translate(-t.x, -t.y);
+      renderMapRegion(tctx, world, t.x, t.y, t.w, t.h, false);
+      tctx.restore();
+    }
+    zip.file(t.file, await canvasToBlob(tileCanvas));
+  }
+  return tileMeta;
+}
+
 export function buildArenaMapDataJson(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000',
+  forceTiled = false
 ) {
-  const res = MAP_EXPORT_RESOLUTIONS.find((r) => r.id === resId) ?? MAP_EXPORT_RESOLUTIONS[1];
+  const res = getMapResMeta(resId);
   const world = getMapWorldData(map);
   const sx = res.w / world.w;
   const sy = res.h / world.h;
   const sc = (sx + sy) * 0.5;
   const r2 = (n: number) => Math.round(n * 10) / 10;
+  const isTiled = forceTiled || !!res.isTiled;
 
   return {
     meta: {
@@ -833,7 +966,10 @@ export function buildArenaMapDataJson(
       sourceWorldSize: { w: world.w, h: world.h },
       exportImageSize: { w: res.w, h: res.h },
       scaleFactor: { sx: Math.round(sx * 10000) / 10000, sy: Math.round(sy * 10000) / 10000 },
-      imageFile: `${safeSlug(map.id)}_${res.id}.png`,
+      isNativeScale: res.w === world.w && res.h === world.h,
+      mode: isTiled ? 'tiled_1to1' : 'single_png',
+      imageFile: isTiled ? null : `${safeSlug(map.id)}_${res.id}.png`,
+      ...(isTiled ? { tileGrid: buildNativeTileList(world.w, world.h) } : {}),
     },
     spawnCenter: { x: r2(world.spawnCenter.x * sx), y: r2(world.spawnCenter.y * sy) },
     islands: world.islands.map((isl) => ({
@@ -883,11 +1019,76 @@ export function buildArenaMapDataJson(
 
 export function buildArenaMapGodotScript(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000',
+  forceTiled = false
 ): string {
   const slug = safeSlug(map.id);
+  const res = getMapResMeta(resId);
+  const isTiled = forceTiled || !!res.isTiled;
+
+  if (isTiled) {
+    return `extends Node2D
+# لودر خودکار نقشه اصلی ۱:۱ (9000×6000 در قالب ۲۴ تایل ۱۵۰۰×۱۵۰۰ بدون افت کیفیت)
+# پوشه tiles و فایل JSON را در res://assets/maps/${slug}/ قرار دهید.
+
+@export var map_folder := "res://assets/maps/${slug}"
+@export var map_data_path := "res://assets/maps/${slug}/${slug}_${resId}_data.json"
+
+var spawn_point := Vector2.ZERO
+
+func _ready() -> void:
+\tif not FileAccess.file_exists(map_data_path):
+\t\tpush_warning("Map JSON not found: " + map_data_path)
+\t\treturn
+\tvar parsed = JSON.parse_string(FileAccess.get_file_as_string(map_data_path))
+\tif typeof(parsed) != TYPE_DICTIONARY:
+\t\treturn
+\tvar grid: Dictionary = parsed.get("meta", {}).get("tileGrid", {})
+\tvar tiles_root := Node2D.new()
+\ttiles_root.name = "MapTiles"
+\ttiles_root.z_index = -10
+\tadd_child(tiles_root)
+\tfor t in grid.get("tiles", []):
+\t\tvar tex_path := map_folder + "/" + str(t["file"])
+\t\tvar tex: Texture2D = load(tex_path)
+\t\tif tex == null:
+\t\t\tcontinue
+\t\tvar spr := Sprite2D.new()
+\t\tspr.centered = false
+\t\tspr.texture = tex
+\t\tspr.position = Vector2(float(t["x"]), float(t["y"]))
+\t\ttiles_root.add_child(spr)
+\t_build_collisions(parsed)
+
+func _build_collisions(parsed: Dictionary) -> void:
+\tvar sp: Dictionary = parsed.get("spawnCenter", {})
+\tspawn_point = Vector2(float(sp.get("x", 0)), float(sp.get("y", 0)))
+
+\tvar body := StaticBody2D.new()
+\tbody.name = "MapObstacles"
+\tadd_child(body)
+
+\tvar col: Dictionary = parsed.get("collisions", {})
+\tfor c in col.get("circles", []):
+\t\tvar cs := CollisionShape2D.new()
+\t\tvar shape := CircleShape2D.new()
+\t\tshape.radius = max(1.0, float(c["r"]))
+\t\tcs.shape = shape
+\t\tcs.position = Vector2(float(c["x"]), float(c["y"]))
+\t\tbody.add_child(cs)
+
+\tfor b in col.get("boxes", []):
+\t\tvar cs := CollisionShape2D.new()
+\t\tvar shape := RectangleShape2D.new()
+\t\tshape.size = Vector2(max(2.0, float(b["w"])), max(2.0, float(b["h"])))
+\t\tcs.shape = shape
+\t\tcs.position = Vector2(float(b["x"]), float(b["y"]))
+\t\tcs.rotation = float(b.get("angle", 0.0))
+\t\tbody.add_child(cs)`;
+  }
+
   return `extends Node2D
-# لودر خودکار نقشه گودوت ۴ برای: ${map.nameFa} (${map.id})
+# لودر خودکار نقشه گودوت ۴ برای: ${map.nameFa} (${map.id}) — ابعاد ${res.w}×${res.h}
 # فایل PNG نقشه و JSON برخوردها را در res://assets/maps/ قرار دهید.
 
 @export var map_texture: Texture2D # ${slug}_${resId}.png
@@ -939,16 +1140,22 @@ func _build_collisions() -> void:
 
 export async function downloadArenaMapPng(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000',
+  onProgress?: (done: number, total: number, label: string) => void
 ) {
-  const canvas = renderArenaMapExportCanvas(map, resId);
+  const res = getMapResMeta(resId);
+  if (res.isTiled) {
+    await downloadArenaMapZipBundle(map, 'tiled_9000x6000', onProgress);
+    return;
+  }
+  const canvas = await renderArenaMapExportCanvasAsync(map, resId, onProgress);
   const blob = await canvasToBlob(canvas);
   triggerBlobDownload(blob, `${safeSlug(map.id)}_${resId}.png`);
 }
 
 export function downloadArenaMapDataJson(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000'
 ) {
   const data = buildArenaMapDataJson(map, resId);
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -957,53 +1164,93 @@ export function downloadArenaMapDataJson(
 
 export async function downloadArenaMapZipBundle(
   map: ArenaMapDefinition,
-  resId: MapExportResolution = '2400x1600'
+  resId: MapExportResolution = '9000x6000',
+  onProgress?: (done: number, total: number, label: string) => void
 ) {
   const zip = new JSZip();
   const slug = safeSlug(map.id);
-  const canvas = renderArenaMapExportCanvas(map, resId);
-  zip.file(`${slug}_${resId}.png`, await canvasToBlob(canvas));
-  zip.file(`${slug}_${resId}_data.json`, JSON.stringify(buildArenaMapDataJson(map, resId), null, 2));
-  zip.file(`godot_${slug}.gd`, buildArenaMapGodotScript(map, resId));
+  const res = getMapResMeta(resId);
+  const world = getMapWorldData(map);
+  let usedTiled = !!res.isTiled;
+
+  if (usedTiled) {
+    await renderNativeTilesToZip(zip, world, onProgress);
+  } else {
+    try {
+      const canvas = await renderArenaMapExportCanvasAsync(map, resId, onProgress);
+      const blob = await canvasToBlob(canvas);
+      // Verify the browser didn't silently produce an empty canvas for 9000x6000
+      if (!blob || blob.size < 2048) {
+        throw new Error('Oversized canvas encoding returned empty blob');
+      }
+      zip.file(`${slug}_${resId}.png`, blob);
+    } catch {
+      // Seamless lossless 1:1 fallback: export all 24 exact 1500x1500 tiles so quality stays 9000x6000!
+      usedTiled = true;
+      await renderNativeTilesToZip(zip, world, onProgress);
+    }
+  }
+
+  onProgress?.(1, 1, 'در حال بسته‌بندی فایل ZIP...');
+  zip.file(`${slug}_${resId}_data.json`, JSON.stringify(buildArenaMapDataJson(map, resId, usedTiled), null, 2));
+  zip.file(`godot_${slug}.gd`, buildArenaMapGodotScript(map, resId, usedTiled));
   zip.file(
     'README.txt',
     [
       `Arena Map Pack: ${map.nameFa} (${map.id})`,
       `Stage: ${map.stage} — ${map.stageNameFa}`,
       `Climate: ${map.climateFa} | Layout: ${map.layoutFa}`,
-      `Export Resolution: ${resId} px`,
+      `Native World Size: ${world.w}x${world.h} px`,
+      `Export Resolution: ${res.w}x${res.h} px (${usedTiled ? '24 lossless 1500x1500 tiles at 1:1 scale' : 'single PNG'})`,
       ``,
       `Files:`,
-      `- ${slug}_${resId}.png (full overhead illustrated map)`,
-      `- ${slug}_${resId}_data.json (spawn point, islands, bridges, water, circle & box obstacles)`,
-      `- godot_${slug}.gd (Godot 4 auto-loader generating StaticBody2D colliders)`,
+      usedTiled
+        ? `- /tiles/tile_r00_c00.png .. tile_r03_c05.png (exact 1:1 ${world.w}x${world.h})`
+        : `- ${slug}_${resId}.png (full overhead illustrated map)`,
+      `- ${slug}_${resId}_data.json (exact spawn point, islands, bridges, water, circle & box obstacles)`,
+      `- godot_${slug}.gd (Godot 4 auto-loader building map + StaticBody2D colliders)`,
     ].join('\n')
   );
 
   const blob = await zip.generateAsync({ type: 'blob' });
-  triggerBlobDownload(blob, `map_${slug}_${resId}.zip`);
+  triggerBlobDownload(blob, `map_${slug}_${usedTiled ? 'tiled_9000x6000' : resId}.zip`);
 }
 
 export async function downloadStageMapsZipBundle(
   stageNumber: number,
-  resId: MapExportResolution = '1800x1200',
+  resId: MapExportResolution = '9000x6000',
   onProgress?: (done: number, total: number, label: string) => void
 ) {
   const maps = ARENA_MAPS_DATA.filter((m) => m.stage === stageNumber);
   const stageMeta = MAP_STAGES.find((s) => s.stage === stageNumber);
+  const res = getMapResMeta(resId);
   const zip = new JSZip();
 
   for (let i = 0; i < maps.length; i++) {
     const map = maps[i];
     const slug = safeSlug(map.id);
-    onProgress?.(i, maps.length, map.nameFa);
+    onProgress?.(i, maps.length, `${map.nameFa} (${res.w}×${res.h})`);
     await yieldFrame();
 
-    const canvas = renderArenaMapExportCanvas(map, resId);
     const folder = zip.folder(slug);
-    folder?.file(`${slug}_${resId}.png`, await canvasToBlob(canvas));
-    folder?.file(`${slug}_${resId}_data.json`, JSON.stringify(buildArenaMapDataJson(map, resId), null, 2));
-    folder?.file(`godot_${slug}.gd`, buildArenaMapGodotScript(map, resId));
+    let usedTiled = !!res.isTiled;
+
+    if (usedTiled && folder) {
+      await renderNativeTilesToZip(folder, getMapWorldData(map));
+    } else if (folder) {
+      try {
+        const canvas = await renderArenaMapExportCanvasAsync(map, resId);
+        const blob = await canvasToBlob(canvas);
+        if (!blob || blob.size < 2048) throw new Error('Empty blob');
+        folder.file(`${slug}_${resId}.png`, blob);
+      } catch {
+        usedTiled = true;
+        await renderNativeTilesToZip(folder, getMapWorldData(map));
+      }
+    }
+
+    folder?.file(`${slug}_${resId}_data.json`, JSON.stringify(buildArenaMapDataJson(map, resId, usedTiled), null, 2));
+    folder?.file(`godot_${slug}.gd`, buildArenaMapGodotScript(map, resId, usedTiled));
   }
 
   onProgress?.(maps.length, maps.length, 'در حال فشرده‌سازی ZIP...');
@@ -1014,6 +1261,7 @@ export async function downloadStageMapsZipBundle(
         stage: stageNumber,
         title: stageMeta?.labelFa ?? `Stage ${stageNumber}`,
         resolution: resId,
+        actualSize: { w: res.w, h: res.h },
         mapCount: maps.length,
         maps: maps.map((m) => ({ id: m.id, name: m.nameFa, climate: m.climateFa, layout: m.layoutFa })),
       },
