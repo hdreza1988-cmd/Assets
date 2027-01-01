@@ -5,8 +5,10 @@ import { EnemyStudioView } from './components/EnemyStudioView';
 import { ExportView } from './components/ExportView';
 import { InventoryView } from './components/InventoryView';
 import { MapStudioView } from './components/MapStudioView';
+import { MobileControlsStudioView } from './components/MobileControlsStudioView';
 import { PlayableArena } from './components/PlayableArena';
 import { SpriteSheetView } from './components/SpriteSheetView';
+import { StageDisplayStudioView } from './components/StageDisplayStudioView';
 import { TopBar } from './components/TopBar';
 import { TurntableView } from './components/TurntableView';
 import { ARENA_MAPS_DATA } from './data/arenaMaps';
@@ -68,7 +70,9 @@ const MOBILE_TABS: { id: StudioTab; label: string }[] = [
   { id: 'enemies', label: 'دشمنان' },
   { id: 'bosses', label: 'باس اژدها' },
   { id: 'maps', label: 'زمین‌ها' },
+  { id: 'stages', label: 'استیج‌ها' },
   { id: 'arena', label: 'تست زنده' },
+  { id: 'controls', label: 'دکمه‌ها' },
   { id: 'sheets', label: 'شیت' },
   { id: 'export', label: 'خروجی' },
 ];
@@ -298,7 +302,11 @@ export default function App() {
 
       {/* Main Studio Workspace */}
       <main className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {activeTab !== 'enemies' && activeTab !== 'bosses' && activeTab !== 'maps' && (
+        {activeTab !== 'enemies' &&
+          activeTab !== 'bosses' &&
+          activeTab !== 'maps' &&
+          activeTab !== 'stages' &&
+          activeTab !== 'controls' && (
           <CustomizerPanel
             config={config}
             cellSize={cellSize}
@@ -361,6 +369,12 @@ export default function App() {
             onSelectMap={setSelectedArenaMap}
           />
         )}
+
+        {activeTab === 'stages' && (
+          <StageDisplayStudioView onSelectMapForArena={handleSelectMapForArena} />
+        )}
+
+        {activeTab === 'controls' && <MobileControlsStudioView />}
 
         {activeTab === 'sheets' && (
           <SpriteSheetView

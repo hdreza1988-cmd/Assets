@@ -38,7 +38,7 @@ export type BackStyle = 'pack' | 'cape' | 'tanks' | 'jetpack' | 'wings' | 'halo'
 
 export type SurfaceBg = 'checker' | 'grass' | 'stone' | 'dark' | 'light';
 
-export type StudioTab = 'turntable' | 'inventory' | 'enemies' | 'bosses' | 'maps' | 'arena' | 'sheets' | 'export';
+export type StudioTab = 'turntable' | 'inventory' | 'enemies' | 'bosses' | 'maps' | 'stages' | 'arena' | 'controls' | 'sheets' | 'export';
 
 export type EquipmentSlot = 'hat' | 'shirt' | 'gloves' | 'pants' | 'shoes';
 

@@ -4,7 +4,9 @@ import {
   Crosshair,
   Flame,
   Gamepad2,
+  Hand,
   Heart,
+  Keyboard,
   Map as MapIcon,
   Plus,
   RotateCw,
@@ -246,10 +248,16 @@ export function PlayableArena({
   mutedRef.current = muted;
 
   const [selectedSpawnId, setSelectedSpawnId] = useState<string>(ENEMIES_DATA[0].id);
-  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 900;
+  const [controlMode, setControlMode] = useState<'keyboard' | 'joystick' | 'touch_direct'>(() => {
+    if (typeof window === 'undefined') return 'keyboard';
+    return window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 900
+      ? 'joystick'
+      : 'keyboard';
   });
+  const controlModeRef = useRef(controlMode);
+  controlModeRef.current = controlMode;
+  const showTouchControls = controlMode !== 'keyboard';
+  const directPointerIdRef = useRef<number | null>(null);
 
   const moveKnobRef = useRef<HTMLDivElement | null>(null);
   const aimKnobRef = useRef<HTMLDivElement | null>(null);
@@ -353,6 +361,9 @@ export function PlayableArena({
     touchAimActive: boolean;
     touchAimAngle: number;
     touchFiring: boolean;
+    touchTargetActive: boolean;
+    touchTargetX: number;
+    touchTargetY: number;
     bullets: Bullet[];
     particles: VfxParticle[];
     shockArcs: ShockArc[];
@@ -399,6 +410,9 @@ export function PlayableArena({
     touchAimActive: false,
     touchAimAngle: 0,
     touchFiring: false,
+    touchTargetActive: false,
+    touchTargetX: WORLD_W / 2,
+    touchTargetY: WORLD_H / 2,
     bullets: [],
     particles: [],
     shockArcs: [],
@@ -873,16 +887,18 @@ export function PlayableArena({
     s.touchMoveY = 0;
     s.touchFiring = false;
     s.touchAimActive = false;
+    s.touchTargetActive = false;
     movePointerIdRef.current = null;
     aimPointerIdRef.current = null;
+    directPointerIdRef.current = null;
     if (moveKnobRef.current) moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
     if (aimKnobRef.current) aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
     setTouchUiActive({ move: false, aim: false });
   };
 
   useEffect(() => {
-    if (!showTouchControls) resetTouchState();
-  }, [showTouchControls]);
+    resetTouchState();
+  }, [controlMode]);
 
   const applyAutoAimToNearest = () => {
     const s = simRef.current;
@@ -1072,8 +1088,22 @@ export function PlayableArena({
         if (s.keys.has('s') || s.keys.has('arrowdown')) my += 1;
         if (s.keys.has('a') || s.keys.has('arrowleft')) mx -= 1;
         if (s.keys.has('d') || s.keys.has('arrowright')) mx += 1;
-        mx += s.touchMoveX;
-        my += s.touchMoveY;
+        if (Math.hypot(mx, my) > 0.05) {
+          s.touchTargetActive = false;
+        } else if (controlModeRef.current === 'touch_direct' && s.touchTargetActive) {
+          const dxT = s.touchTargetX - s.px;
+          const dyT = s.touchTargetY - s.py;
+          const distT = Math.hypot(dxT, dyT);
+          if (distT > 14) {
+            mx = dxT / distT;
+            my = dyT / distT;
+          } else {
+            s.touchTargetActive = false;
+          }
+        } else {
+          mx += s.touchMoveX;
+          my += s.touchMoveY;
+        }
       }
       const combatProfile = getEffectiveCombatProfile(cfg);
       const activeWeaponInfo = combatProfile.weaponInfo;
@@ -1111,6 +1141,19 @@ export function PlayableArena({
         s.mouseScreenY = Math.max(0, Math.min(ARENA_H, s.aimY - s.camY));
       } else if (
         moving &&
+        controlModeRef.current === 'touch_direct' &&
+        s.touchTargetActive &&
+        !s.mouseDown &&
+        !s.touchFiring &&
+        s.state !== 'death'
+      ) {
+        const moveAngle = Math.atan2(s.touchTargetY - s.py, s.touchTargetX - s.px);
+        s.aimX = s.px + Math.cos(moveAngle) * 160;
+        s.aimY = s.py + Math.sin(moveAngle) * 160;
+        s.mouseScreenX = Math.max(0, Math.min(ARENA_W, s.aimX - s.camX));
+        s.mouseScreenY = Math.max(0, Math.min(ARENA_H, s.aimY - s.camY));
+      } else if (
+        moving &&
         Math.hypot(s.touchMoveX, s.touchMoveY) > 0.15 &&
         !s.mouseDown &&
         !s.touchFiring &&
@@ -1122,7 +1165,7 @@ export function PlayableArena({
         s.aimY = s.py + Math.sin(moveAngle) * 160;
         s.mouseScreenX = Math.max(0, Math.min(ARENA_W, s.aimX - s.camX));
         s.mouseScreenY = Math.max(0, Math.min(ARENA_H, s.aimY - s.camY));
-      } else {
+      } else if (controlModeRef.current !== 'touch_direct') {
         s.aimX = s.camX + s.mouseScreenX;
         s.aimY = s.camY + s.mouseScreenY;
       }
@@ -2113,6 +2156,30 @@ export function PlayableArena({
             return true;
           });
 
+          // Direct touch-to-move destination marker ring in world space
+          if (controlModeRef.current === 'touch_direct' && s.touchTargetActive && s.state !== 'death') {
+            const pulse = 1 + Math.sin(nowSec * 9) * 0.12;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(232, 93, 42, 0.5)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(s.px, s.py);
+            ctx.lineTo(s.touchTargetX, s.touchTargetY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.strokeStyle = '#E85D2A';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(s.touchTargetX, s.touchTargetY, 18 * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#E85D2A';
+            ctx.beginPath();
+            ctx.arc(s.touchTargetX, s.touchTargetY, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
           ctx.restore(); // Exit world space + shake transform
 
           // Animated ambient weather/motes for current fantasy map (screen space)
@@ -2300,18 +2367,47 @@ export function PlayableArena({
             <Skull className="w-3.5 h-3.5" />
             <span>تست مرگ (K)</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setShowTouchControls((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              showTouchControls
-                ? 'bg-[#E85D2A] text-white hover:bg-[#D14E1E]'
-                : 'bg-[#F4F6F9] text-[#181C26] hover:bg-[#E7EBF2]'
-            }`}
-          >
-            <Gamepad2 className="w-3.5 h-3.5" />
-            <span>کنترل لمسی</span>
-          </button>
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#F4F6F9] border border-[#DDE2EA]">
+            <button
+              type="button"
+              onClick={() => setControlMode('keyboard')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                controlMode === 'keyboard'
+                  ? 'bg-white text-[#181C26] shadow-sm'
+                  : 'text-[#5A6275] hover:text-[#181C26]'
+              }`}
+              title="حرکت با کیبورد و هدف‌گیری با ماوس"
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span>کیبورد</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setControlMode('joystick')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                controlMode === 'joystick'
+                  ? 'bg-[#E85D2A] text-white shadow-sm'
+                  : 'text-[#5A6275] hover:text-[#181C26]'
+              }`}
+              title="حرکت لمسی با جوی‌استیک + دکمه شلیک و ریلود"
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>جوی‌استیک</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setControlMode('touch_direct')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                controlMode === 'touch_direct'
+                  ? 'bg-[#1F8A70] text-white shadow-sm'
+                  : 'text-[#5A6275] hover:text-[#181C26]'
+              }`}
+              title="لمس و کشیدن روی زمین بدون جوی‌استیک + دکمه شلیک و ریلود"
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span>لمسی مستقیم</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
@@ -2558,7 +2654,40 @@ export function PlayableArena({
         <canvas
           ref={canvasRef}
           onMouseMove={updateMousePos}
+          onPointerDown={(e) => {
+            if (controlModeRef.current === 'touch_direct') {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const sx = ((e.clientX - rect.left) / rect.width) * ARENA_W;
+              const sy = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+              directPointerIdRef.current = e.pointerId;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              simRef.current.touchTargetX = Math.max(40, Math.min(WORLD_W - 40, simRef.current.camX + sx));
+              simRef.current.touchTargetY = Math.max(40, Math.min(WORLD_H - 40, simRef.current.camY + sy));
+              simRef.current.touchTargetActive = true;
+            }
+          }}
+          onPointerMove={(e) => {
+            if (controlModeRef.current === 'touch_direct' && directPointerIdRef.current === e.pointerId) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const sx = ((e.clientX - rect.left) / rect.width) * ARENA_W;
+              const sy = ((e.clientY - rect.top) / rect.height) * ARENA_H;
+              simRef.current.touchTargetX = Math.max(40, Math.min(WORLD_W - 40, simRef.current.camX + sx));
+              simRef.current.touchTargetY = Math.max(40, Math.min(WORLD_H - 40, simRef.current.camY + sy));
+              simRef.current.touchTargetActive = true;
+            }
+          }}
+          onPointerUp={(e) => {
+            if (directPointerIdRef.current === e.pointerId) {
+              directPointerIdRef.current = null;
+            }
+          }}
+          onPointerCancel={(e) => {
+            if (directPointerIdRef.current === e.pointerId) {
+              directPointerIdRef.current = null;
+            }
+          }}
           onMouseDown={(e) => {
+            if (controlModeRef.current === 'touch_direct') return;
             updateMousePos(e);
             simRef.current.mouseDown = true;
             fireShot();
@@ -2570,16 +2699,17 @@ export function PlayableArena({
             simRef.current.mouseDown = false;
           }}
           onTouchStart={(e) => {
-            if (e.touches.length === 0) return;
+            if (controlModeRef.current === 'touch_direct' || e.touches.length === 0) return;
             updateTouchCanvasPos(e.touches[0]);
             simRef.current.touchFiring = true;
             fireShot();
           }}
           onTouchMove={(e) => {
-            if (e.touches.length === 0) return;
+            if (controlModeRef.current === 'touch_direct' || e.touches.length === 0) return;
             updateTouchCanvasPos(e.touches[0]);
           }}
           onTouchEnd={() => {
+            if (controlModeRef.current === 'touch_direct') return;
             simRef.current.touchFiring = false;
           }}
           onTouchCancel={() => {
@@ -2613,88 +2743,141 @@ export function PlayableArena({
         )}
       </div>
 
-      {/* Dedicated Mobile / Touch Twin-Stick Controller Deck (keeps canvas & minimap unobstructed) */}
+      {/* Dedicated Mobile / Touch Controller Deck (supports Joystick mode & Direct Touch mode + Fire/Reload buttons) */}
       {showTouchControls && (
         <div
           dir="ltr"
-          className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-4 flex items-center justify-between gap-4 select-none touch-none shadow-sm"
+          className="bg-white border border-[#DDE2EA] rounded-xl px-4 py-4 flex flex-wrap items-center justify-between gap-4 select-none touch-none shadow-sm"
         >
-          {/* Left Analog Movement Joystick */}
-          <div className="flex flex-col items-center gap-1.5">
-            <div
-              onPointerDown={handleMovePointerDown}
-              onPointerMove={handleMovePointerMove}
-              onPointerUp={handleMovePointerUp}
-              onPointerCancel={handleMovePointerUp}
-              className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing transition-colors ${
-                touchUiActive.move
-                  ? 'bg-[#FFF3EE] border-[#E85D2A]'
-                  : 'bg-[#F4F6F9] border-[#CFD6E2]'
-              }`}
-              aria-label="جوی‌استیک حرکت"
-            >
-              <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#B8C2D1] pointer-events-none" />
-              <span className="pointer-events-none absolute top-1.5 text-[10px] font-bold text-[#8A94A6]">▲</span>
-              <span className="pointer-events-none absolute bottom-1.5 text-[10px] font-bold text-[#8A94A6]">▼</span>
-              <span className="pointer-events-none absolute left-2 text-[10px] font-bold text-[#8A94A6]">◀</span>
-              <span className="pointer-events-none absolute right-2 text-[10px] font-bold text-[#8A94A6]">▶</span>
+          {/* Left Side: Virtual Joystick OR Direct Touch hint */}
+          {controlMode === 'joystick' ? (
+            <div className="flex flex-col items-center gap-1.5">
               <div
-                ref={moveKnobRef}
-                className={`pointer-events-none absolute w-12 h-12 rounded-full border-2 shadow-md flex items-center justify-center transition-colors ${
+                onPointerDown={handleMovePointerDown}
+                onPointerMove={handleMovePointerMove}
+                onPointerUp={handleMovePointerUp}
+                onPointerCancel={handleMovePointerUp}
+                className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing transition-colors ${
                   touchUiActive.move
-                    ? 'bg-[#E85D2A] border-[#9E3510] text-white'
-                    : 'bg-[#181C26] border-[#3B4254] text-white/90'
+                    ? 'bg-[#FFF3EE] border-[#E85D2A]'
+                    : 'bg-[#F4F6F9] border-[#CFD6E2]'
                 }`}
+                aria-label="جوی‌استیک حرکت"
               >
-                <div className="w-4 h-4 rounded-full bg-white/25 border border-white/40" />
+                <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#B8C2D1] pointer-events-none" />
+                <span className="pointer-events-none absolute top-1.5 text-[10px] font-bold text-[#8A94A6]">▲</span>
+                <span className="pointer-events-none absolute bottom-1.5 text-[10px] font-bold text-[#8A94A6]">▼</span>
+                <span className="pointer-events-none absolute left-2 text-[10px] font-bold text-[#8A94A6]">◀</span>
+                <span className="pointer-events-none absolute right-2 text-[10px] font-bold text-[#8A94A6]">▶</span>
+                <div
+                  ref={moveKnobRef}
+                  className={`pointer-events-none absolute w-12 h-12 rounded-full border-2 shadow-md flex items-center justify-center transition-colors ${
+                    touchUiActive.move
+                      ? 'bg-[#E85D2A] border-[#9E3510] text-white'
+                      : 'bg-[#181C26] border-[#3B4254] text-white/90'
+                  }`}
+                >
+                  <div className="w-4 h-4 rounded-full bg-white/25 border border-white/40" />
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-[#5A6275]">جوی‌استیک حرکت ۳۶۰°</span>
+            </div>
+          ) : (
+            <div dir="rtl" className="flex items-center gap-3 px-4 py-3 rounded-xl bg-[#EDF8F5] border border-[#B5E2D6] text-xs text-[#135D4B] max-w-xs">
+              <Hand className="w-6 h-6 shrink-0 text-[#1F8A70]" />
+              <div className="space-y-0.5">
+                <div className="font-extrabold">حالت لمسی بدون جوی‌استیک</div>
+                <div className="text-[11px] text-[#1D6B58]">
+                  روی هر نقطه از زمین بزنید یا انگشت را بکشید تا کاراکتر به سمت آن حرکت کند.
+                </div>
               </div>
             </div>
-            <span className="text-[11px] font-bold text-[#5A6275]">حرکت ۳۶۰°</span>
-          </div>
+          )}
 
-          {/* Center Quick Actions for Mobile */}
-          <div className="flex flex-col items-center gap-2.5">
-            <button
-              type="button"
-              onClick={triggerReload}
-              className="w-14 h-14 rounded-full bg-[#F4F6F9] active:bg-[#E85D2A] active:text-white border-2 border-[#CFD6E2] active:border-[#B64116] text-[#181C26] flex flex-col items-center justify-center gap-0.5 shadow-sm touch-none transition-colors"
-              aria-label="ریلود"
-            >
-              <RotateCw className="w-4 h-4" />
-              <span className="text-[10px] font-bold">ریلود</span>
-            </button>
-            <span className="text-[10px] font-mono tabular-nums font-bold text-[#5A6275]">
-              {hud.reloading ? 'در حال پر شدن…' : `${hud.ammo}/${hud.maxAmmo}`}
-            </span>
-          </div>
-
-          {/* Right Analog Aim & Fire Twin-Stick */}
-          <div className="flex flex-col items-center gap-1.5">
-            <div
-              onPointerDown={handleAimPointerDown}
-              onPointerMove={handleAimPointerMove}
-              onPointerUp={handleAimPointerUp}
-              onPointerCancel={handleAimPointerUp}
-              className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-crosshair transition-colors ${
-                touchUiActive.aim
-                  ? 'bg-[#FFF3EE] border-[#E85D2A]'
-                  : 'bg-[#F4F6F9] border-[#CFD6E2]'
-              }`}
-              aria-label="جوی‌استیک هدف‌گیری و شلیک"
-            >
-              <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#E85D2A]/45 pointer-events-none" />
-              <div
-                ref={aimKnobRef}
-                className={`pointer-events-none absolute w-14 h-14 rounded-full border-2 shadow-md flex items-center justify-center transition-colors ${
-                  touchUiActive.aim
-                    ? 'bg-[#C93B1A] border-[#7E1F09] text-white'
-                    : 'bg-[#E85D2A] border-[#B64116] text-white'
+          {/* Right Side: Reload Button + Fire Button */}
+          <div className="flex items-center gap-4">
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={triggerReload}
+                disabled={hud.reloading || hud.ammo >= hud.maxAmmo}
+                className={`w-16 h-16 rounded-full border-2 flex flex-col items-center justify-center gap-0.5 shadow-sm touch-none transition-colors ${
+                  hud.reloading
+                    ? 'bg-[#1F8A70] border-[#135D4B] text-white'
+                    : 'bg-[#F4F6F9] active:bg-[#1F8A70] active:text-white border-[#CFD6E2] active:border-[#135D4B] text-[#181C26]'
                 }`}
+                aria-label="ریلود"
               >
-                <Crosshair className="w-6 h-6" />
-              </div>
+                <RotateCw className={`w-4 h-4 ${hud.reloading ? 'animate-spin' : ''}`} />
+                <span className="text-[10px] font-bold">{hud.reloading ? 'در حال پر' : 'ریلود'}</span>
+              </button>
+              <span className="text-[11px] font-mono tabular-nums font-bold text-[#5A6275]">
+                {hud.ammo}/{hud.maxAmmo}
+              </span>
             </div>
-            <span className="text-[11px] font-bold text-[#5A6275]">هدف و شلیک</span>
+
+            {controlMode === 'joystick' ? (
+              <div className="flex flex-col items-center gap-1.5">
+                <div
+                  onPointerDown={handleAimPointerDown}
+                  onPointerMove={handleAimPointerMove}
+                  onPointerUp={handleAimPointerUp}
+                  onPointerCancel={handleAimPointerUp}
+                  className={`relative w-[124px] h-[124px] rounded-full border-2 flex items-center justify-center touch-none cursor-crosshair transition-colors ${
+                    touchUiActive.aim
+                      ? 'bg-[#FFF3EE] border-[#E85D2A]'
+                      : 'bg-[#F4F6F9] border-[#CFD6E2]'
+                  }`}
+                  aria-label="دکمه شلیک و هدف‌گیری"
+                >
+                  <div className="w-[82px] h-[82px] rounded-full border border-dashed border-[#E85D2A]/45 pointer-events-none" />
+                  <div
+                    ref={aimKnobRef}
+                    className={`pointer-events-none absolute w-16 h-16 rounded-full border-2 shadow-md flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                      touchUiActive.aim
+                        ? 'bg-[#C93B1A] border-[#7E1F09] text-white'
+                        : 'bg-[#E85D2A] border-[#B64116] text-white'
+                    }`}
+                  >
+                    <Crosshair className="w-5 h-5" />
+                    <span className="text-[10px] font-extrabold">شلیک</span>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold text-[#5A6275]">شلیک و هدف‌گیری</span>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    applyAutoAimToNearest();
+                    simRef.current.touchFiring = true;
+                    setTouchUiActive((prev) => ({ ...prev, aim: true }));
+                    fireShot();
+                  }}
+                  onPointerUp={() => {
+                    simRef.current.touchFiring = false;
+                    setTouchUiActive((prev) => ({ ...prev, aim: false }));
+                  }}
+                  onPointerCancel={() => {
+                    simRef.current.touchFiring = false;
+                    setTouchUiActive((prev) => ({ ...prev, aim: false }));
+                  }}
+                  className={`w-24 h-24 rounded-full border-2 shadow-md flex flex-col items-center justify-center gap-1 touch-none transition-transform active:scale-95 ${
+                    touchUiActive.aim
+                      ? 'bg-[#C93B1A] border-[#7E1F09] text-white'
+                      : 'bg-[#E85D2A] border-[#B64116] text-white hover:bg-[#D14E1E]'
+                  }`}
+                  aria-label="دکمه شلیک"
+                >
+                  <Crosshair className="w-6 h-6" />
+                  <span className="text-xs font-extrabold">شلیک</span>
+                </button>
+                <span className="text-[11px] font-bold text-[#5A6275]">نگهداری = رگبار</span>
+              </div>
+            )}
           </div>
         </div>
       )}

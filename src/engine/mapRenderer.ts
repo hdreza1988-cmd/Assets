@@ -247,7 +247,7 @@ function pointToSegment(px: number, py: number, ax: number, ay: number, bx: numb
   return { cx, cy, dist: Math.hypot(px - cx, py - cy) };
 }
 
-function pointInBridge(px: number, py: number, b: BridgeDef, pad = 0, widthPad = -6): boolean {
+export function pointInBridge(px: number, py: number, b: BridgeDef, pad = 0, widthPad = -6): boolean {
   const dx = px - b.x;
   const dy = py - b.y;
   const c = Math.cos(-b.angle);
@@ -268,7 +268,7 @@ function pointToRiverClosest(px: number, py: number, river: RiverDef) {
   return best;
 }
 
-function getWobblyRadiusMul(seed: number, angle: number, amp = 0.12): number {
+export function getWobblyRadiusMul(seed: number, angle: number, amp = 0.12): number {
   const s1 = (seed % 97) * 0.13;
   const s2 = ((seed * 7) % 101) * 0.19;
   const s3 = ((seed * 13) % 89) * 0.23;
@@ -327,7 +327,7 @@ function appendWobblyIslandPath(
   ctx.closePath();
 }
 
-function pointInIsland(px: number, py: number, isl: IslandDef, pad = 0): boolean {
+export function pointInIsland(px: number, py: number, isl: IslandDef, pad = 0): boolean {
   const dx = px - isl.x;
   const dy = py - isl.y;
   const c = Math.cos(-isl.rot);
@@ -341,7 +341,7 @@ function pointInIsland(px: number, py: number, isl: IslandDef, pad = 0): boolean
   return (lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1;
 }
 
-function pointInAnyIsland(px: number, py: number, islands: IslandDef[], pad = 0): boolean {
+export function pointInAnyIsland(px: number, py: number, islands: IslandDef[], pad = 0): boolean {
   for (let i = 0; i < islands.length; i++) {
     if (pointInIsland(px, py, islands[i], pad)) return true;
   }
@@ -1515,25 +1515,7 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     }
   }
 
-  // If this map uses a dense_forest divider between islands, pack huge thick woodland outside all islands & bridges!
-  if (dividerKind === 'dense_forest') {
-    for (let i = 0; i < 950; i++) {
-      const tx = 60 + rng() * (w - 120);
-      const ty = 60 + rng() * (h - 120);
-      if (pointInAnyIsland(tx, ty, islands, -12)) continue;
-      if (bridges.some((b) => pointInBridge(tx, ty, b, 46, 38))) continue;
-      const tr = 44 + rng() * 34;
-      pushCircle({
-        kind: 'tree',
-        x: tx,
-        y: ty,
-        r: tr * 0.6,
-        drawR: tr,
-        style: map.treeStyle,
-        seed: rng() * 10000,
-      });
-    }
-  }
+  // Non-walkable gaps between islands (including dense_forest dividers) stay completely empty of trees & props.
 
   // 7b. MOSSY ANCIENT STUMPS (small solid accents)
   for (let i = 0; i < 48; i++) {
@@ -1616,6 +1598,7 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
   for (let i = 0; i < 2650; i++) {
     const dx = 48 + rng() * (w - 96);
     const dy = 48 + rng() * (h - 96);
+    if (islands.length > 0 && !pointInAnyIsland(dx, dy, islands, -16)) continue;
     if (river && pointToRiverClosest(dx, dy, river).dist < river.width + 14) continue;
     let inLk = false;
     for (const lk of lakes) {
@@ -1792,59 +1775,9 @@ export function getMapWorldData(map: ArenaMapDefinition): MapWorldData {
     }
   }
 
-  // Decorative uninhabited sea stacks / rocky islets outside walkable islands & bridges
+  // Keep non-walkable areas between islands completely empty (no sea stacks, rocky spires, islets, trees, or docks)
   const islets: IsletDef[] = [];
-  if (dividerKind !== 'dense_forest') {
-    for (let i = 0; i < 180 && islets.length < 24; i++) {
-      const ix = 220 + tRng() * (w - 440);
-      const iy = 180 + tRng() * (h - 360);
-      const irx = 64 + tRng() * 118;
-      const iry = irx * (0.58 + tRng() * 0.32);
-      if (pointInAnyIsland(ix, iy, islands, irx + 110)) continue;
-      if (bridges.some((b) => pointInBridge(ix, iy, b, irx + 85, irx + 85))) continue;
-      if (islets.some((o) => Math.hypot(ix - o.x, iy - o.y) < irx + o.rx + 120)) continue;
-      islets.push({
-        x: ix,
-        y: iy,
-        rx: irx,
-        ry: iry,
-        rot: tRng() * Math.PI,
-        seed: Math.floor(tRng() * 100000),
-        hasTree: dividerKind !== 'deep_canyon' && tRng() > 0.32,
-      });
-    }
-  }
-
-  // Small weathered wooden piers / coastal jetties projecting out from beaches
   const docks: DockDef[] = [];
-  if (dividerKind === 'sea' || dividerKind === 'wide_river') {
-    for (let i = 0; i < islands.length && docks.length < 8; i++) {
-      const isl = islands[i];
-      for (let k = 0; k < 2 && docks.length < 8; k++) {
-        const ang = (i * 1.9 + k * Math.PI + tRng() * 0.7) % (Math.PI * 2);
-        const tx = isl.x + Math.cos(ang) * (isl.rx + 300);
-        const ty = isl.y + Math.sin(ang) * (isl.ry + 300);
-        const shore = getIslandShoreToward(isl, tx, ty, -8);
-        if (bridges.some((b) => pointInBridge(shore.x, shore.y, b, 130, 120))) continue;
-        // Skip dock if shore point is actually inside a neighboring overlapping island
-        let crowded = false;
-        for (let j = 0; j < islands.length; j++) {
-          if (j !== i && pointInIsland(shore.x, shore.y, islands[j], 90)) {
-            crowded = true;
-            break;
-          }
-        }
-        if (crowded) continue;
-        docks.push({
-          x: shore.x,
-          y: shore.y,
-          angle: Math.atan2(shore.y - isl.y, shore.x - isl.x),
-          len: 68 + tRng() * 44,
-          seed: Math.floor(tRng() * 100000),
-        });
-      }
-    }
-  }
 
   const { waterfalls, streams } = buildWaterfallsAndStreams(
     map,
@@ -5583,22 +5516,6 @@ export function renderMapRegion(
         ctx.lineTo(jx + 1.5, jy);
         ctx.stroke();
 
-        // Coastal cliff-foot fallen boulders anchored at shoreline
-        if (cs % 6 === 0 && !isOverview) {
-          const brx = 7 + cliffRng() * 5;
-          const bry = 4.5 + cliffRng() * 3.5;
-          ctx.fillStyle = shade(pal.stoneColor, -0.15);
-          ctx.strokeStyle = INK_COLOR;
-          ctx.lineWidth = MAP_OUTLINE_WIDTH;
-          ctx.beginPath();
-          ctx.ellipse(xBot0 + 2, yBot0 + 2, brx, bry, caMid, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = shade(pal.stoneLight, 0.08);
-          ctx.beginPath();
-          ctx.ellipse(xBot0, yBot0 + 0.5, brx * 0.55, bry * 0.45, caMid, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
 
       // Sunlit upper rocky cliff crest rim

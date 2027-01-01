@@ -117,11 +117,16 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
   const handleExportMap = async () => {
     try {
       setExportingMap(true);
-      setExportProgressText('در حال آماده‌سازی ۹۰۰۰×۶۰۰۰...');
-      await downloadArenaMapZipBundle(selectedMap, '9000x6000', (done, total) => {
-        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-        setExportProgressText(`رندر مقیاس اصلی ۱:۱ (${pct}%)`);
-      });
+      setExportProgressText('در حال آماده‌سازی تایل ۱۰۲۴ WebP بی‌افت...');
+      await downloadArenaMapZipBundle(
+        selectedMap,
+        'tiled_1024_9000x6000',
+        (done, total) => {
+          const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+          setExportProgressText(`تایل‌های ۱:۱ WebP (${done}/${total} · ${pct}%)`);
+        },
+        { format: 'webp_lossless', quality: 1.0 }
+      );
     } finally {
       setExportingMap(false);
       setExportProgressText('');
@@ -815,8 +820,8 @@ export function MapStudioView({ activeMapId, onSelectForArena }: MapStudioViewPr
                 <Download className="w-3.5 h-3.5 text-[#E85D2A]" />
                 <span>
                   {exportingMap
-                    ? exportProgressText || 'در حال ساخت ZIP اصلی…'
-                    : 'خروجی اصلی ۹۰۰۰×۶۰۰۰ (۱:۱ + برخورد + گودوت)'}
+                    ? exportProgressText || 'در حال ساخت ZIP تایل‌شده…'
+                    : 'خروجی تایل ۱۰۲۴ WebP بی‌افت (۱:۱ + برخورد + گودوت)'}
                 </span>
               </button>
             </div>
